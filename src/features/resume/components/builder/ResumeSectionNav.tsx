@@ -171,7 +171,8 @@ export function ResumeSectionNav({
     <nav
       className="
         shrink-0
-        border-b
+        border-b-2
+        border-dashed
         border-[var(--border)]
       "
     >

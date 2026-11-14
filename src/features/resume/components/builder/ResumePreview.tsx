@@ -88,9 +88,9 @@ export function ResumePreview({
   return (
     <section className="resume-preview-wrapper flex h-full min-h-0 flex-col rounded-2xl p-2.5">
       {!fullscreen && (
-        <div className="mb-2 flex shrink-0 flex-wrap items-center justify-center gap-x-3 gap-y-2 sm:gap-x-9">
+        <div className=" flex shrink-0 flex-wrap items-center justify-center gap-x-3 sm:gap-x-9">
           <div className="flex items-center gap-2">
-            <h3 className="text-xs font-semibold">Preview</h3>
+            <h3 className="text-sm font-semibold">Preview</h3>
           </div>
 
           <div className="flex items-center gap-1.5">
@@ -100,7 +100,7 @@ export function ResumePreview({
               disabled={zoom <= MIN_ZOOM}
               aria-label="Zoom Out"
               title="Zoom Out"
-              className="neo-button flex h-7 w-7 items-center justify-center rounded-lg !text-[var(--text)] transition hover:!text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-30"
+              className="shadow-button flex h-7 w-7 items-center justify-center rounded-lg !bg-[var(--bg)] !text-[var(--text)] transition hover:!text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-30"
             >
               <Minus size={15} />
             </button>
@@ -109,7 +109,7 @@ export function ResumePreview({
               type="button"
               onClick={resetZoom}
               title="Reset Zoom"
-              className="active-inset flex h-7 min-w-12 items-center justify-center rounded-lg px-2 tabular-nums text-[var(--text)] transition hover:text-[var(--accent)]"
+              className="active-inset flex h-7 min-w-12 items-center justify-center rounded-lg !bg-[var(--bg)] px-2 tabular-nums text-[var(--text)] transition hover:text-[var(--accent)]"
             >
               {zoomPercent}%
             </button>
@@ -120,7 +120,7 @@ export function ResumePreview({
               disabled={zoom >= MAX_ZOOM}
               aria-label="Zoom In"
               title="Zoom In"
-              className="neo-button flex h-7 w-7 items-center justify-center rounded-lg !text-[var(--text)] transition hover:!text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-30"
+              className="neo-button flex h-7 w-7 items-center justify-center rounded-lg !bg-[var(--bg)] !text-[var(--text)] transition hover:!text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-30"
             >
               <Plus size={15} />
             </button>
@@ -131,13 +131,13 @@ export function ResumePreview({
               disabled={zoom === 1}
               aria-label="Fit Preview"
               title="Fit Preview"
-              className="neo-button flex h-7 w-7 items-center justify-center rounded-lg !text-[var(--muted)] transition hover:!text-[var(--text)] disabled:cursor-default disabled:opacity-30"
+              className="neo-button flex h-7 w-7 items-center justify-center rounded-lg !bg-[var(--bg)] !text-[var(--muted)] transition hover:!text-[var(--text)] disabled:cursor-default disabled:opacity-30"
             >
               <RotateCcw size={15} />
             </button>
           </div>
 
-          <span className="rounded-lg bg-[var(--success-soft)] px-2 py-1 text-[9px] font-medium text-[var(--success)]">
+          <span className="rounded-lg bg-[var(--success-soft)] px-2 py-1 text-[11px] tracking-[0.6px] font-semibold text-[var(--success)]">
             Live
           </span>
         </div>
@@ -194,7 +194,7 @@ export function ResumePreview({
   );
 }
 
-function TemplateRenderer({ resume }: { resume: Resume }) {
+export function TemplateRenderer({ resume }: { resume: Resume }) {
   switch (resume.template) {
     case "minimal":
       return <MinimalTemplate resume={resume} />;

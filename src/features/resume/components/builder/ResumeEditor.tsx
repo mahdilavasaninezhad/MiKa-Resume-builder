@@ -264,7 +264,7 @@ export function ResumeEditor({
             overflow-y-auto
             overscroll-contain
             py-3.5
-            px-3
+            px-5.5
           "
         >
           <SectionRenderer

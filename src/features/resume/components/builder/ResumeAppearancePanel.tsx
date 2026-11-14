@@ -305,7 +305,6 @@ export function ResumeAppearancePanel({
         glass-panel
         glass-panel-header
         flex
-        h-full
         min-h-0
         flex-col
         gap-1.5
@@ -366,9 +365,9 @@ export function ResumeAppearancePanel({
       <div
         className="
           shrink-0
-          border-b
+          border-b-2
           border-dashed
-          border-[var(--shadow-dark)]
+          border-[var(--border)]
           pb-2
         "
       >

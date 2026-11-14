@@ -381,7 +381,7 @@ export function ExperienceSection({
             )
           }
         >
-          <div className="mb-2 pb-2 flex items-center justify-between max-w-[345px] ml-1.5">
+          <div className="mb-2 pb-2 flex items-center justify-between max-w-[345px]">
             <div className="min-w-0">
 
               <span className="truncate text-[12px] font-semibold ml-35">

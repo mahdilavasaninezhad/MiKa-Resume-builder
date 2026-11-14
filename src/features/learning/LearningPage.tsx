@@ -210,7 +210,7 @@ export function LearningPage() {
           )}
 
           {isPremium && compactProviders.length === 0 && (
-            <p className="text-xs text-[var(--muted)]">
+            <p className="text-xs text-[var(--muted)] text-center">
               Add your interests in slider view to find matching providers.
             </p>
           )}
@@ -241,11 +241,20 @@ export function LearningPage() {
         </section>
       ) : (
         <div className="grid min-w-0 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_minmax(0,2.5fr)]">
-          <section className="glass-panel min-w-0 rounded-[28px] px-3 py-3 mt-2 !bg-[var(--bg)]">
+          <section className="glass-panel min-w-0 rounded-[28px] px-3 pt-3 pb-5 mt-2 !bg-[var(--bg)]">
             <div className="flex items-center justify-center gap-2 text-center">
               <Sparkles size={20} className={accent} />
               <h2 className="font-semibold">Learning Profile</h2>
             </div>
+
+            {!resume && !resumeLoading && (
+              <Link
+                to="/resume"
+                className="shadow-button h-7 w-[calc(100%-120px)] absolute -bottom-3.5 left-1/2 -translate-x-1/2 inline-flex items-center justify-center gap-2 text-sm font-semibold rounded-xl !bg-[var(--warning)] text-[var(--bg)] hover:!bg-[var(--surface)] hover:text-[var(--warning)]"
+              >
+                Open Resume Builder <ArrowUpRight size={16} className="mt-0.5"/>
+              </Link>
+            )}
 
             <p className="ml-1 mt-5 flex items-center gap-2 break-words text-xs text-[var(--muted)]">
               <User size={14} />
@@ -258,15 +267,6 @@ export function LearningPage() {
               <p role="status" className="mt-2 text-xs text-[var(--danger)]">
                 Some resume data could not be loaded.
               </p>
-            )}
-
-            {!resume && !resumeLoading && (
-              <Link
-                to="/resume"
-                className="mt-2 inline-flex items-center gap-1 text-xs text-[var(--accent)]"
-              >
-                Open Resume Builder <ArrowUpRight size={14} />
-              </Link>
             )}
 
             <div className="mt-4 grid gap-2">

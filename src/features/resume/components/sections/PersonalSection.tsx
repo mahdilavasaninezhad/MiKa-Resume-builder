@@ -46,7 +46,7 @@ export function PersonalSection({
       className="
         grid grid-cols-1 gap-x-3 gap-y-2.5
         w-[calc(100%_-_0.875rem)] max-w-[340px]
-        min-w-0 ml-7
+        min-w-0 ml-4
       "
     >
       <Controller

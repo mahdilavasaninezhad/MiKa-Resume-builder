@@ -333,8 +333,8 @@ function SmartMatchesTab({
 
   if (!resume || !profile) {
     return (
-      <section className="glass-panel flex min-h-[300px] flex-col items-center justify-center rounded-[32px] text-center">
-        <div className="neo-inset flex h-16 w-16 items-center justify-center rounded-2xl text-[var(--accent)]">
+      <section className="glass-panel flex min-h-[300px] flex-col items-center justify-center rounded-[32px] text-center !bg-[var(--bg)]">
+        <div className="neo-inset flex h-16 w-16 items-center justify-center rounded-2xl text-[var(--warning)] !bg-[var(--warning-soft)]">
           <FileSearch2 size={40} strokeWidth={1.6} />
         </div>
 
@@ -347,7 +347,7 @@ function SmartMatchesTab({
 
         <Link
           to="/resume"
-          className="absolute -bottom-5 shadow-button inline-flex h-10 items-center gap-3 rounded-xl px-6 text-sm font-semibold text-[var(--text)] hover:text-[var(--accent)]"
+          className="absolute -bottom-5 shadow-button inline-flex h-10 items-center gap-3 rounded-xl px-6 text-sm font-semibold !bg-[var(--warning)] text-[var(--bg)] hover:text-[var(--warning)] hover:!bg-[var(--surface)]"
         >
           Open Resume Builder
           <ArrowUpRight size={20} className="mt-0.5" />

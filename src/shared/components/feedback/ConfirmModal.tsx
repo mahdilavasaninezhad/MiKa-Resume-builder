@@ -88,6 +88,11 @@ export function ConfirmModal({
       ? "!bg-[var(--danger)]"
       : "!bg-[var(--accent)]";
 
+  const confirmColorText =
+    tone === "danger"
+      ? "hover:text-[var(--danger)]"
+      : "hover:text-[var(--accent)]";
+
   return createPortal(
     <div
       className="
@@ -126,6 +131,7 @@ export function ConfirmModal({
           p-6
           text-center
           md:p-7
+          !bg-[var(--bg)]
         "
       >
         <button
@@ -147,6 +153,8 @@ export function ConfirmModal({
             rounded-xl
             text-[var(--text)]
             hover:text-[var(--danger)]
+            transition
+            duration-[200ms]
           "
         >
           <X
@@ -156,7 +164,7 @@ export function ConfirmModal({
 
         <div
           className={`
-            neo-inset
+            shadow-button
             mx-auto
             flex
             h-16
@@ -226,7 +234,9 @@ export function ConfirmModal({
               text-sm
               font-semibold
               text-[var(--muted)]
-              hover:text-[var(--text)]
+              hover:text-[var(--surface)]
+              hover:!bg-[var(--muted)]
+              transition
               disabled:opacity-50
             "
           >
@@ -252,18 +262,15 @@ export function ConfirmModal({
               py-3
               text-sm
               font-semibold
-              text-white
-              opacity-90
               transition
-              hover:opacity-100
+              hover:!bg-[var(--surface)]
+              text-[var(--surface)]
               disabled:opacity-50
 
+              ${confirmColorText}
               ${confirmColorClass}
             `}
           >
-            <Icon
-              size={17}
-            />
 
             {loading
               ? `${confirmText}...`

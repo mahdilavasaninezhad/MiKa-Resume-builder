@@ -632,6 +632,7 @@ export function ProfilePage() {
           pb-10
           pt-4
           md:px-10
+          !bg-[var(--bg)]
         "
       >
         <div className="mt-5 space-y-3">
@@ -1184,7 +1185,7 @@ export function ProfilePage() {
           min-w-2xs
           glass-panel
           rounded-4xl
-          bg-[var(--danger-soft)]
+          !bg-[var(--bg)]
           p-5
           my-5
         "
@@ -1303,7 +1304,7 @@ export function ProfilePage() {
           order-2
           glass-panel
           rounded-[32px]
-          bg-[var(--danger-soft)]
+          !bg-[var(--bg)]
           p-6
           my-5
         "
@@ -1340,8 +1341,8 @@ export function ProfilePage() {
               font-semibold
               text-white
               transition
-              opacity-90
-              hover:opacity-100
+              hover:!bg-[var(--surface)]
+              hover:text-[var(--danger)]
               shadow-button
               absolute
               right-7
