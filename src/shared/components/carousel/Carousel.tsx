@@ -16,10 +16,12 @@ export function Carousel({
   children,
   label,
   tone = "accent",
+  renderHeading,
 }: {
   children: ReactNode;
   label: string;
   tone?: "accent" | "success" | "warning";
+  renderHeading?: (activeIndex: number) => ReactNode;
 }) {
   const slides = Children.toArray(children);
   const identity = JSON.stringify(
@@ -177,7 +179,7 @@ export function Carousel({
 
   if (!slides.length) return null;
 
-  return (
+  const carousel = (
     <div className="carousel" data-tone={tone}>
       <div
         ref={viewportRef}
@@ -212,10 +214,7 @@ export function Carousel({
             aria-roledescription="slide"
             aria-label={`${index + 1} of ${slides.length}`}
           >
-            <div
-              inert={index !== active}
-              aria-hidden={index !== active}
-            >
+            <div inert={index !== active} aria-hidden={index !== active}>
               {slide}
             </div>
           </div>
@@ -262,4 +261,11 @@ export function Carousel({
       </div>
     </div>
   );
+
+  return renderHeading ? (
+    <>
+      {renderHeading(Math.min(active, slides.length - 1))}
+      {carousel}
+    </>
+  ) : carousel;
 }

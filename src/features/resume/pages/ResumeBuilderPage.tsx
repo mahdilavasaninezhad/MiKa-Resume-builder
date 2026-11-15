@@ -1,6 +1,7 @@
 import { Check, FileCheck, Maximize, Pencil, Plus, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 
+import { Carousel } from "../../../shared/components/carousel/Carousel";
 import { ConfirmModal } from "../../../shared/components/feedback/ConfirmModal";
 import { notify } from "../../../shared/lib/notify";
 import { useAuthStore } from "../../auth/store/auth.store";
@@ -23,6 +24,7 @@ import {
 } from "../components/builder/ResumePreview";
 import { ResumeProgress } from "../components/builder/ResumeProgress";
 import { ResumeSectionNav } from "../components/builder/ResumeSectionNav";
+import { PublishResumeCard } from "../components/publish/PublishResumeCard";
 import { useResumeAutosave } from "../hooks/useResumeAutosave";
 import { useResumeCompletion } from "../hooks/useResumeCompletion";
 import { useResumeEditorStore } from "../store/resume-editor.store";
@@ -204,6 +206,10 @@ function ResumeWorkspace() {
   }
 
   if (library && resumesQuery.data !== undefined) {
+    const finalizedResumes = resumes.filter((item) =>
+      finalized.includes(item.id),
+    );
+
     return (
       <div
         key="library"
@@ -211,89 +217,95 @@ function ResumeWorkspace() {
       >
         <div
           ref={destinationRef}
-          className="grid w-full max-w-2xl grid-cols-2 gap-3 sm:gap-5"
+          className="flex w-full min-w-0 max-w-5xl flex-col gap-5"
         >
-          {resumes.filter((item) => finalized.includes(item.id)).map((item) => (
-            <article
-              key={item.id}
-              className="glass-panel flex aspect-square min-w-0 flex-col items-center gap-2 rounded-2xl p-3"
-            >
-              <div
-                aria-hidden="true"
-                inert
-                className="relative min-h-0 w-full flex-1 overflow-hidden rounded-xl [container-type:size]"
+          <Carousel
+            label="Finalized resumes"
+            renderHeading={(index) => {
+              const item = finalizedResumes[index];
+              return <ResumeSlideTitle key={item.id} title={item.title} />;
+            }}
+          >
+            {finalizedResumes.map((item) => (
+              <article
+                key={item.id}
+                className="flex aspect-square min-w-0 flex-col items-center rounded-2xl mt-4"
               >
-                <div
-                  className="pointer-events-none absolute left-1/2 top-0 bg-white"
-                  style={{
-                    width: 794,
-                    height: 1123,
-                    scale:
-                      "min(tan(atan2(100cqw, 794px)), tan(atan2(100cqh, 1123px)))",
-                    translate: "-50% 0",
-                    transformOrigin: "top center",
-                  }}
-                >
-                  <TemplateRenderer resume={item} />
+                <div className="absolute top-1 z-10">
+              <PublishResumeCard title={item.title} />
                 </div>
-              </div>
-
-              <h2
-                title={item.title}
-                className="w-full truncate text-center text-sm font-semibold"
-              >
-                {item.title}
-              </h2>
-
-              <div className="flex gap-2">
-                <button
-                  type="button"
-                  aria-label={`Edit ${item.title}`}
-                  title="Edit"
-                  className="shadow-button grid size-8 place-items-center rounded-lg"
-                  onClick={() => {
-                    setActiveResumeId(item.id);
-                    setOpening("editor");
-                    setLibrary(false);
-                  }}
+                <div
+                  aria-hidden="true"
+                  inert
+                  className="relative min-h-0 w-full flex-1 overflow-hidden rounded-xl [container-type:size]"
                 >
-                  <Pencil size={16} />
-                </button>
+                  <div
+                    className="pointer-events-none absolute left-1/2 top-0 bg-white"
+                    style={{
+                      width: 794,
+                      height: 1123,
+                      scale:
+                        "min(tan(atan2(100cqw, 794px)), tan(atan2(100cqh, 1123px)))",
+                      translate: "-50% 0",
+                      transformOrigin: "top center",
+                    }}
+                  >
+                    <TemplateRenderer resume={item} />
+                  </div>
+                </div>
 
-                <button
-                  type="button"
-                  aria-label={`Preview ${item.title} fullscreen`}
-                  title="Fullscreen"
-                  className="shadow-button grid size-8 place-items-center rounded-lg"
-                  onClick={() => {
-                    setFullscreenId(item.id);
-                    setFullscreenPreview(true);
-                  }}
-                >
-                  <Maximize size={16} />
-                </button>
+                <div className="flex gap-5 absolute -bottom-4">
+                  <button
+                    type="button"
+                    aria-label={`Edit ${item.title}`}
+                    title="Edit"
+                    className="shadow-button !bg-[var(--bg)] grid size-8 place-items-center rounded-lg transition
+                     hover:text-[var(--warning)]"
+                    onClick={() => {
+                      setActiveResumeId(item.id);
+                      setOpening("editor");
+                      setLibrary(false);
+                    }}
+                  >
+                    <Pencil size={16}/>
+                  </button>
 
-                <button
-                  type="button"
-                  aria-label={`Delete ${item.title}`}
-                  title="Delete"
-                  className="shadow-button grid size-8 place-items-center rounded-lg text-[var(--danger)]"
-                  onClick={() => setConfirmation(item.id)}
-                >
-                  <Trash2 size={16} />
-                </button>
-              </div>
-            </article>
-          ))}
+                  <button
+                    type="button"
+                    aria-label={`Preview ${item.title} fullscreen`}
+                    title="Fullscreen"
+                    className="shadow-button !bg-[var(--bg)] grid size-8 place-items-center rounded-lg transition
+                     hover:text-[var(--accent)]"
+                    onClick={() => {
+                      setFullscreenId(item.id);
+                      setFullscreenPreview(true);
+                    }}
+                  >
+                    <Maximize size={16} />
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label={`Delete ${item.title}`}
+                    title="Delete"
+                    className="shadow-button !bg-[var(--bg)] grid size-8 place-items-center rounded-lg transition hover:text-[var(--danger)]"
+                    onClick={() => setConfirmation(item.id)}
+                  >
+                    <Trash2 size={16} />
+                  </button>
+                </div>
+              </article>
+            ))}
+          </Carousel>
 
           <button
             type="button"
             disabled={isCreatingResume}
             onClick={() => void createNewResume()}
-            className="glass-panel grid aspect-square min-w-0 place-content-center justify-items-center gap-3 rounded-2xl p-3 text-[var(--accent)] transition-colors hover:!bg-[var(--accent-soft)] disabled:opacity-50"
+            className="shadow-button mx-auto inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-[var(--bg)] !bg-[var(--accent)] transition-colors hover:!bg-[var(--bg)] hover:text-[var(--accent)] disabled:opacity-50"
           >
-            <Plus size={36} aria-hidden="true" />
-            <span className="text-sm font-semibold">New resume</span>
+            <Plus size={22} aria-hidden="true" />
+            <span className="text-sm font-semibold">New Resume</span>
           </button>
         </div>
 
@@ -403,7 +415,7 @@ function ResumeWorkspace() {
             />
           </div>
 
-          <div className="mt-1 min-h-0 flex-1">
+          <div className="mt-4 min-h-0 flex-1">
             <ResumeAppearancePanel resume={resume} onUpdate={updateResume} />
           </div>
         </aside>
@@ -422,14 +434,14 @@ function ResumeWorkspace() {
         </div>
       </div>
 
-      <div className="pointer-events-none absolute -bottom-13 left-1/2 -translate-x-5/12 inset-x-0 z-100 flex justify-center">
+      <div className="pointer-events-none absolute inset-x-0 bottom-2 z-20 flex justify-center xl:bottom-[-3.5rem] left-1/2 -translate-x-2/5">
         <button
           type="button"
           disabled={!canFinalize}
           onClick={() => setConfirmation("finalize")}
-          className="pointer-events-auto shadow-button flex items-center justify-center gap-2 rounded-xl h-8.5 px-1 md:px-6 !font-semibold !text-[13px] md:!text-[16px] tracking-[0.5px] !text-[var(--bg)] !bg-[var(--accent)] hover:!text-[var(--accent)] hover:!bg-[var(--bg)] transition disabled:opacity-40"
+          className="pointer-events-auto shadow-button inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm !font-semibold !text-[var(--bg)] !bg-[var(--accent)] hover:!text-[var(--accent)] hover:!bg-[var(--bg)] disabled:opacity-40"
         >
-          <Check size={25}/>
+          <Check size={22} />
           Finalize Resume
         </button>
       </div>
@@ -447,6 +459,43 @@ function ResumeWorkspace() {
 
       <FullscreenResumePreview resume={resume} />
     </div>
+  );
+}
+
+function ResumeSlideTitle({ title }: { title: string }) {
+  const [length, setLength] = useState(0);
+
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+    const timer = window.setInterval(() => {
+      setLength((current) => current + 1);
+    }, 45);
+
+    const stop = window.setTimeout(
+      () => window.clearInterval(timer),
+      Array.from(title).length * 45 + 45,
+    );
+
+    return () => {
+      window.clearInterval(timer);
+      window.clearTimeout(stop);
+    };
+  }, [title]);
+
+  return (
+    <h2 dir="auto" title={title} className="grid text-center text-xl font-semibold">
+      <span className="col-start-1 row-start-1 invisible motion-reduce:visible">
+        {title}
+      </span>
+      <span className="sr-only motion-reduce:hidden">{title}</span>
+      <span
+        aria-hidden="true"
+        className="col-start-1 row-start-1 motion-reduce:hidden"
+      >
+        {Array.from(title).slice(0, length).join("")}
+      </span>
+    </h2>
   );
 }
 
