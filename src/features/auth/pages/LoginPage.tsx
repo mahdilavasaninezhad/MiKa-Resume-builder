@@ -1,12 +1,12 @@
 import {
   Eye,
   EyeOff,
+  AtSign,
   LockKeyhole,
   LogIn,
   Moon,
   Sun,
   UserPlus,
-  UserRound,
 } from "lucide-react";
 
 import { useEffect, useState } from "react";
@@ -22,7 +22,7 @@ type Mode = "login" | "register";
 
 export function LoginPage() {
   const [mode, setMode] = useState<Mode>("login");
-  const [username, setUsername] = useState("");
+  const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [typedText, setTypedText] = useState("");
@@ -31,6 +31,7 @@ export function LoginPage() {
   const navigate = useNavigate();
 
   const user = useAuthStore((state) => state.user);
+  const initialized = useAuthStore((state) => state.initialized);
   const login = useAuthStore((state) => state.login);
   const register = useAuthStore((state) => state.register);
 
@@ -38,18 +39,18 @@ export function LoginPage() {
   const toggleTheme = useThemeStore((state) => state.toggleTheme);
 
   useEffect(() => {
-    if (user) {
+    if (initialized && user) {
       navigate("/resume", {
         replace: true,
       });
     }
-  }, [user, navigate]);
+  }, [initialized, user, navigate]);
 
   useEffect(() => {
     const targetText =
       mode === "login"
         ? "Welcome back to your workspace."
-        : "Create your local Pulse account.";
+        : "Create your Pulse account.";
 
     setTypedText("");
 
@@ -85,23 +86,22 @@ export function LoginPage() {
 
     try {
       if (mode === "login") {
-        await login(
-          username,
-          password,
-        );
+        await login(email, password);
 
         notify.success(
           "Welcome back.",
         );
       } else {
-        await register(
-          username,
-          password,
-        );
+        const hasSession = await register(email, password);
 
-        notify.success(
-          "Account created successfully.",
-        );
+        if (hasSession) {
+          notify.success("Account created successfully.");
+        } else {
+          notify.success("Check your email to confirm your account, then log in.");
+          setMode("login");
+          setPassword("");
+          return;
+        }
       }
 
       navigate("/resume");
@@ -134,7 +134,7 @@ export function LoginPage() {
             ? "Switch to light mode"
             : "Switch to dark mode"
         }
-        className="neo-button fixed right-5 top-5 z-20 flex h-12 w-12 items-center justify-center rounded-2xl"
+        className="neo-button !bg-[var(--bg)] fixed right-5 top-5 z-20 flex h-12 w-12 items-center justify-center rounded-2xl"
       >
         <Sun
           size={20}
@@ -285,31 +285,30 @@ export function LoginPage() {
         >
           <label className="block pt-2">
             <div
-              data-filled={
-                username.trim().length >
-                0
-              }
+              data-filled={email.trim().length > 0}
               className="form-field floating-field flex items-center gap-3 rounded-2xl px-4"
             >
-              <UserRound
+              <AtSign
                 size={25}
                 className="form-icon w-7 rounded-lg p-1 !bg-[var(--bg)] text-[var(--muted)]"
               />
 
               <input
-                value={username}
+                type="email"
+                value={email}
                 onChange={(event) =>
-                  setUsername(
+                  setEmail(
                     event.target.value,
                   )
                 }
                 required
-                autoComplete="username"
+                autoComplete="email"
+                inputMode="email"
                 className="h-13 w-full bg-transparent outline-none"
               />
 
               <span className="floating-label">
-                Username
+                Email
               </span>
             </div>
           </label>
@@ -397,8 +396,7 @@ export function LoginPage() {
         </form>
 
         <p className="mt-6 text-center text-xs leading-5 text-[var(--muted)]">
-          Portfolio demo authentication. Credentials
-          are stored only in this browser.
+          Your account and sessions are securely managed by Supabase.
         </p>
       </div>
     </main>

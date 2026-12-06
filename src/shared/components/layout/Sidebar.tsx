@@ -1,29 +1,17 @@
-import {
-  CircleAlert,
-  X,
-} from "lucide-react";
-
-import {
-  useEffect,
-  useState,
-} from "react";
-
-import {
-  NavLink,
-} from "react-router-dom";
+import { CircleAlert, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { NavLink } from "react-router-dom";
 
 import {
   footerNavigation,
   mainNavigation,
 } from "../../constants/navigation";
-
 import { useAuthStore } from "../../../features/auth/store/auth.store";
-
+import { useActiveFinalizedResume } from "../../../features/resume/api/matching-preferences";
 import {
   getMissingProfileFields,
   isProfileComplete,
 } from "../../../features/profile/utils/isProfileComplete";
-
 import { notify } from "../../lib/notify";
 
 interface SidebarProps {
@@ -31,89 +19,57 @@ interface SidebarProps {
   onClose: () => void;
 }
 
-export function Sidebar({
-  open,
-  onClose,
-}: SidebarProps) {
+export function Sidebar({ open, onClose }: SidebarProps) {
   const mobileState = open
     ? "translate-x-0 w-full"
     : "-translate-x-full w-full";
 
-  const [
-    showProfileHint,
-    setShowProfileHint,
-  ] = useState(false);
+  const [showProfileHint, setShowProfileHint] = useState(false);
+  const [typedProfileHint, setTypedProfileHint] = useState("");
 
-  const [
-    typedProfileHint,
-    setTypedProfileHint,
-  ] = useState("");
+  const user = useAuthStore((state) => state.user);
+  const { resume: activeResume } = useActiveFinalizedResume(user?.id ?? null);
 
-  const user = useAuthStore(
-    (state) => state.user,
+  const navigation = mainNavigation.filter(
+    (item) => item.path !== "/dashboard" || Boolean(activeResume),
   );
 
-  const profileComplete =
-    isProfileComplete(user);
-
-  const missingProfileFields =
-    getMissingProfileFields(user);
-
+  const profileComplete = isProfileComplete(user);
+  const missingProfileFields = getMissingProfileFields(user);
   const profileHintText =
     missingProfileFields.length > 0
       ? `Complete : ${missingProfileFields.join(" , ")}`
       : "";
 
   useEffect(() => {
-    let timeout:
-      | ReturnType<typeof setTimeout>
-      | undefined;
+    let timeout: ReturnType<typeof setTimeout> | undefined;
 
     if (profileComplete) {
       setShowProfileHint(false);
       setTypedProfileHint("");
-
       return;
     }
 
     if (showProfileHint) {
-      if (
-        typedProfileHint.length <
-        profileHintText.length
-      ) {
+      if (typedProfileHint.length < profileHintText.length) {
         timeout = setTimeout(() => {
           setTypedProfileHint(
-            profileHintText.slice(
-              0,
-              typedProfileHint.length + 1,
-            ),
+            profileHintText.slice(0, typedProfileHint.length + 1),
           );
         }, 50);
       }
-    } else if (
-      typedProfileHint.length > 0
-    ) {
+    } else if (typedProfileHint.length > 0) {
       timeout = setTimeout(() => {
         setTypedProfileHint(
-          profileHintText.slice(
-            0,
-            typedProfileHint.length - 1,
-          ),
+          profileHintText.slice(0, typedProfileHint.length - 1),
         );
       }, 15);
     }
 
     return () => {
-      if (timeout) {
-        clearTimeout(timeout);
-      }
+      if (timeout) clearTimeout(timeout);
     };
-  }, [
-    showProfileHint,
-    typedProfileHint,
-    profileComplete,
-    profileHintText,
-  ]);
+  }, [showProfileHint, typedProfileHint, profileComplete, profileHintText]);
 
   useEffect(() => {
     setTypedProfileHint("");
@@ -149,10 +105,7 @@ export function Sidebar({
           </div>
 
           <div>
-            <div className="font-semibold tracking-tight text-xl">
-              Pulse
-            </div>
-
+            <div className="font-semibold tracking-tight text-xl">Pulse</div>
             <div className="text-[11px] text-[var(--muted)]">
               Personal workspace
             </div>
@@ -181,274 +134,208 @@ export function Sidebar({
         `}
       >
         <nav className="flex flex-1 flex-col gap-2">
-          {mainNavigation.map(
-            (item) => {
-              const Icon = item.icon;
+          {navigation.map((item) => {
+            const Icon = item.icon;
+            const isResume = item.path === "/resume";
 
-              const isResume =
-                item.path === "/resume";
-
-              if (isResume) {
-                const resumeLocked =
-                  !profileComplete;
-
-                const hintVisible =
-                  resumeLocked &&
-                  (
-                    showProfileHint ||
-                    typedProfileHint.length >
-                      0
-                  );
-
-                return (
-                  <div
-                    key={item.path}
-                    className="relative"
-                  >
-                    <div className="group relative">
-                      <NavLink
-                        to={item.path}
-                        aria-disabled={
-                          resumeLocked
-                        }
-                        onClick={(
-                          event,
-                        ) => {
-                          if (
-                            resumeLocked
-                          ) {
-                            event.preventDefault();
-
-                            notify.warning(
-                              "Complete your profile first.",
-                            );
-
-                            return;
-                          }
-
-                          onClose();
-                        }}
-                        className={({
-                          isActive,
-                        }) =>
-                          `
-                            flex items-center gap-3
-                            rounded-2xl
-                            px-4 py-3
-                            text-sm font-medium
-                            transition-all duration-200
-
-                            ${
-                              isActive
-                                ? "neo-inset text-[var(--accent)]"
-                                : "nav-hover text-[var(--muted)] hover:text-[var(--text)]"
-                            }
-
-                            ${
-                              resumeLocked
-                                ? "cursor-not-allowed"
-                                : ""
-                            }
-                          `
-                        }
-                      >
-                        {({
-                          isActive,
-                        }) => (
-                          <>
-                            <Icon
-                              size={26}
-                              strokeWidth="2.5px"
-                              className={`
-                                w-7 p-1
-                                transition-all
-
-                                ${
-                                  isActive
-                                    ? "sidebar-icon rounded-lg"
-                                    : ""
-                                }
-                              `}
-                            />
-
-                            {item.label}
-                            {resumeLocked && (
-                        <div
-                          onMouseEnter={() =>
-                            setShowProfileHint(
-                              true,
-                            )
-                          }
-                          onMouseLeave={() =>
-                            setShowProfileHint(
-                              false,
-                            )
-                          }
-                          className="
-                            hint-button
-                            z-20
-                            flex
-                            h-6
-                            w-6
-                            cursor-help
-                            items-center
-                            justify-center
-                            rounded-xl
-                            text-[var(--warning)]
-                          "
-                          aria-label="Profile completion hint"
-                        >
-                          <CircleAlert
-                            size={16}
-                          />
-                        </div>
-                      )}
-                          </>
-                        )}
-                      </NavLink>
-                    </div>
-
-                    {resumeLocked && (
-                      <div
-                        className={`
-                          grid
-                          transition-[grid-template-rows,opacity]
-                          duration-500
-                          ease-[cubic-bezier(0.22,1,0.36,1)]
-
-                          ${
-                            hintVisible
-                              ? "grid-rows-[1fr] opacity-100"
-                              : "grid-rows-[0fr] opacity-0"
-                          }
-                        `}
-                      >
-                        <div className="overflow-hidden">
-                          <div
-                            dir="ltr"
-                            className="
-                              px-4
-                              pt-3
-                              text-xs
-                              leading-5
-                              text-[var(--muted)]
-                              break-words
-                            "
-                          >
-                            {typedProfileHint}
-                          </div>
-                        </div>
-                      </div>
-                    )}
-                  </div>
-                );
-              }
+            if (isResume) {
+              const resumeLocked = !profileComplete;
+              const hintVisible =
+                resumeLocked && (showProfileHint || typedProfileHint.length > 0);
 
               return (
-                <NavLink
-                  key={item.path}
-                  to={item.path}
-                  onClick={onClose}
-                  className={({
-                    isActive,
-                  }) =>
-                    `
-                      flex items-center gap-3
-                      rounded-2xl
-                      px-4 py-3
-                      text-sm font-medium
-                      transition-all duration-200
+                <div key={item.path} className="relative">
+                  <div className="group relative">
+                    <NavLink
+                      to={item.path}
+                      aria-disabled={resumeLocked}
+                      onClick={(event) => {
+                        if (resumeLocked) {
+                          event.preventDefault();
+                          notify.warning("Complete your profile first.");
+                          return;
+                        }
 
-                      ${
-                        isActive
-                          ? "neo-inset text-[var(--accent)]"
-                          : "nav-hover text-[var(--muted)] hover:text-[var(--text)]"
-                      }
-                    `
-                  }
-                >
-                  {({
-                    isActive,
-                  }) => (
-                    <>
-                      <Icon
-                        size={26}
-                        strokeWidth="2.5px"
-                        className={`
-                          w-7 p-1
-                          transition-all
+                        onClose();
+                      }}
+                      className={({ isActive }) =>
+                        `
+                          flex items-center gap-3
+                          rounded-2xl
+                          px-4 py-3
+                          text-sm font-medium
+                          transition-all duration-200
 
                           ${
                             isActive
-                              ? "sidebar-icon rounded-lg"
-                              : ""
+                              ? "neo-inset text-[var(--accent)]"
+                              : "nav-hover text-[var(--muted)] hover:text-[var(--text)]"
                           }
-                        `}
-                      />
 
-                      {item.label}
-                    </>
+                          ${resumeLocked ? "cursor-not-allowed" : ""}
+                        `
+                      }
+                    >
+                      {({ isActive }) => (
+                        <>
+                          <Icon
+                            size={26}
+                            strokeWidth="2.5px"
+                            className={`
+                              w-7 p-1
+                              transition-all
+                              ${isActive ? "sidebar-icon rounded-lg" : ""}
+                            `}
+                          />
+
+                          {item.label}
+
+                          {resumeLocked && (
+                            <div
+                              onMouseEnter={() => setShowProfileHint(true)}
+                              onMouseLeave={() => setShowProfileHint(false)}
+                              className="
+                                hint-button
+                                z-20
+                                flex
+                                h-6
+                                w-6
+                                cursor-help
+                                items-center
+                                justify-center
+                                rounded-xl
+                                text-[var(--warning)]
+                              "
+                              aria-label="Profile completion hint"
+                            >
+                              <CircleAlert size={16} />
+                            </div>
+                          )}
+                        </>
+                      )}
+                    </NavLink>
+                  </div>
+
+                  {resumeLocked && (
+                    <div
+                      className={`
+                        grid
+                        transition-[grid-template-rows,opacity]
+                        duration-500
+                        ease-[cubic-bezier(0.22,1,0.36,1)]
+
+                        ${
+                          hintVisible
+                            ? "grid-rows-[1fr] opacity-100"
+                            : "grid-rows-[0fr] opacity-0"
+                        }
+                      `}
+                    >
+                      <div className="overflow-hidden">
+                        <div
+                          dir="ltr"
+                          className="
+                            px-4
+                            pt-3
+                            text-xs
+                            leading-5
+                            text-[var(--muted)]
+                            break-words
+                          "
+                        >
+                          {typedProfileHint}
+                        </div>
+                      </div>
+                    </div>
                   )}
-                </NavLink>
+                </div>
               );
-            },
-          )}
+            }
+
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                onClick={onClose}
+                className={({ isActive }) =>
+                  `
+                    flex items-center gap-3
+                    rounded-2xl
+                    px-4 py-3
+                    text-sm font-medium
+                    transition-all duration-200
+
+                    ${
+                      isActive
+                        ? "neo-inset text-[var(--accent)]"
+                        : "nav-hover text-[var(--muted)] hover:text-[var(--text)]"
+                    }
+                  `
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    <Icon
+                      size={26}
+                      strokeWidth="2.5px"
+                      className={`
+                        w-7 p-1
+                        transition-all
+                        ${isActive ? "sidebar-icon rounded-lg" : ""}
+                      `}
+                    />
+
+                    {item.label}
+                  </>
+                )}
+              </NavLink>
+            );
+          })}
         </nav>
 
         <div className="border-t border-[var(--border)] pt-4">
-          {footerNavigation.map(
-            (item) => {
-              const Icon = item.icon;
+          {footerNavigation.map((item) => {
+            const Icon = item.icon;
 
-              return (
-                <NavLink
-                  key={item.path}
-                  to={item.path}
-                  onClick={onClose}
-                  className={({
-                    isActive,
-                  }) =>
-                    `
-                      flex items-center gap-3
-                      rounded-2xl
-                      px-4 py-3
-                      text-sm font-medium
-                      transition-all duration-200
+            return (
+              <NavLink
+                key={item.path}
+                to={item.path}
+                onClick={onClose}
+                className={({ isActive }) =>
+                  `
+                    flex items-center gap-3
+                    rounded-2xl
+                    px-4 py-3
+                    text-sm font-medium
+                    transition-all duration-200
 
-                      ${
-                        isActive
-                          ? "neo-inset text-[var(--accent)]"
-                          : "nav-hover text-[var(--muted)] hover:text-[var(--text)]"
-                      }
-                    `
-                  }
-                >
-                  {({
-                    isActive,
-                  }) => (
-                    <>
-                      <Icon
-                        size={26}
-                        strokeWidth="2.5px"
-                        className={`
-                          w-7 p-1
-                          transition-all
+                    ${
+                      isActive
+                        ? "neo-inset text-[var(--accent)]"
+                        : "nav-hover text-[var(--muted)] hover:text-[var(--text)]"
+                    }
+                  `
+                }
+              >
+                {({ isActive }) => (
+                  <>
+                    <Icon
+                      size={26}
+                      strokeWidth="2.5px"
+                      className={`
+                        w-7 p-1
+                        transition-all
+                        ${isActive ? "sidebar-icon rounded-lg" : ""}
+                      `}
+                    />
 
-                          ${
-                            isActive
-                              ? "sidebar-icon rounded-lg"
-                              : ""
-                          }
-                        `}
-                      />
-
-                      {item.label}
-                    </>
-                  )}
-                </NavLink>
-              );
-            },
-          )}
+                    {item.label}
+                  </>
+                )}
+              </NavLink>
+            );
+          })}
         </div>
       </aside>
     </>

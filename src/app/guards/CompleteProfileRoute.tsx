@@ -17,18 +17,22 @@ export function CompleteProfileRoute() {
   const user = useAuthStore(
     (state) => state.user,
   );
+  const initialized = useAuthStore((state) => state.initialized);
 
   const profileComplete =
     isProfileComplete(user);
 
   useEffect(() => {
+    if (!initialized) return;
     if (!profileComplete) {
       notify.warning(
         "Complete your profile first.",
         "Fill in all required profile fields before creating a resume.",
       );
     }
-  }, [profileComplete]);
+  }, [initialized, profileComplete]);
+
+  if (!initialized) return null;
 
   if (!profileComplete) {
     return (

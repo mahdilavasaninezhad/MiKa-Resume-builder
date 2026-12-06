@@ -1,296 +1,142 @@
+import { supabase } from "../../../shared/lib/supabase";
+import { normalizeResumeAppearance } from "../utils/resumeAppearance";
 import type {
   CreateResumeInput,
   Resume,
   UpdateResumeInput,
 } from "../types/resume.types";
+import type { ResumeRepository } from "./resume.repository";
 
-import type {
-  ResumeRepository,
-} from "./resume.repository";
-
-const DB_NAME =
-  "pulse";
-
-const DB_VERSION = 1;
-
-const STORE_NAME =
-  "resumes";
-
-function openDatabase(): Promise<IDBDatabase> {
-  return new Promise(
-    (resolve, reject) => {
-      const request =
-        indexedDB.open(
-          DB_NAME,
-          DB_VERSION,
-        );
-
-      request.onupgradeneeded =
-        () => {
-          const database =
-            request.result;
-
-          if (
-            !database
-              .objectStoreNames
-              .contains(
-                STORE_NAME,
-              )
-          ) {
-            const store =
-              database.createObjectStore(
-                STORE_NAME,
-                {
-                  keyPath: "id",
-                },
-              );
-
-            store.createIndex(
-              "userId",
-              "userId",
-              {
-                unique: false,
-              },
-            );
-          }
-        };
-
-      request.onsuccess =
-        () => {
-          resolve(
-            request.result,
-          );
-        };
-
-      request.onerror =
-        () => {
-          reject(
-            request.error,
-          );
-        };
-    },
-  );
+interface ResumeRow {
+  id: string;
+  owner_id: string;
+  title: string;
+  document: Resume;
+  created_at: string;
+  finalized_at: string | null;
 }
 
-function requestToPromise<T>(
-  request: IDBRequest<T>,
-): Promise<T> {
-  return new Promise(
-    (resolve, reject) => {
-      request.onsuccess =
-        () => {
-          resolve(
-            request.result,
-          );
-        };
+function fromRow(row: ResumeRow): Resume {
+  const document = row.document;
 
-      request.onerror =
-        () => {
-          reject(
-            request.error,
-          );
-        };
-    },
-  );
+  return {
+    ...document,
+    id: row.id,
+    userId: row.owner_id,
+    title: row.title,
+    createdAt: row.created_at,
+    updatedAt: document.updatedAt || row.created_at,
+    finalizedAt: row.finalized_at,
+    appearance: normalizeResumeAppearance(document.appearance),
+  };
 }
 
-export class LocalResumeRepository
-  implements ResumeRepository
-{
-  async getResume(
-    id: string,
-  ) {
-    const database =
-      await openDatabase();
-
-    const transaction =
-      database.transaction(
-        STORE_NAME,
-        "readonly",
-      );
-
-    const store =
-      transaction.objectStore(
-        STORE_NAME,
-      );
-
-    const resume =
-      await requestToPromise<
-        Resume | undefined
-      >(
-        store.get(id),
-      );
-
-    return resume ?? null;
-  }
-
-  async listResumes(
-    userId: string,
-  ) {
-    const database =
-      await openDatabase();
-
-    const transaction =
-      database.transaction(
-        STORE_NAME,
-        "readonly",
-      );
-
-    const store =
-      transaction.objectStore(
-        STORE_NAME,
-      );
-
-    const index =
-      store.index("userId");
-
-    const resumes =
-      await requestToPromise<
-        Resume[]
-      >(
-        index.getAll(userId),
-      );
-
-    return resumes.sort(
-      (a, b) =>
-        new Date(
-          b.updatedAt,
-        ).getTime() -
-        new Date(
-          a.updatedAt,
-        ).getTime(),
-    );
-  }
-
-  async createResume(
-    data: CreateResumeInput,
-  ) {
-    const database =
-      await openDatabase();
-
-    const now =
-      new Date().toISOString();
-
-    const resume: Resume = {
-      ...data,
-
-      id: crypto.randomUUID(),
-
-      createdAt: now,
-
-      updatedAt: now,
-    };
-
-    const transaction =
-      database.transaction(
-        STORE_NAME,
-        "readwrite",
-      );
-
-    const store =
-      transaction.objectStore(
-        STORE_NAME,
-      );
-
-    await requestToPromise(
-      store.add(resume),
-    );
-
-    return resume;
-  }
-
-  async updateResume(
-    id: string,
-    data: UpdateResumeInput,
-  ) {
-    const existing =
-      await this.getResume(id);
-
-    if (!existing) {
-      throw new Error(
-        "Resume was not found.",
-      );
-    }
-
-    const updated: Resume = {
-  ...existing,
-  ...data,
-
-  personal:
-    data.personal
-      ? {
-          ...existing.personal,
-          ...data.personal,
-        }
+function mergeResume(existing: Resume, update: UpdateResumeInput): Resume {
+  return {
+    ...existing,
+    ...update,
+    personal: update.personal
+      ? { ...existing.personal, ...update.personal }
       : existing.personal,
-
-  appearance:
-    data.appearance
+    appearance: update.appearance
       ? {
           ...existing.appearance,
-          ...data.appearance,
-
+          ...update.appearance,
           sectionStyles:
-            data.appearance
-              .sectionStyles
-              ? {
-                  ...existing
-                    .appearance
-                    .sectionStyles,
-
-                  ...data.appearance
-                    .sectionStyles,
-                }
-              : existing
-                  .appearance
-                  .sectionStyles,
+            update.appearance.sectionStyles === undefined
+              ? existing.appearance.sectionStyles
+              : update.appearance.sectionStyles ?? {},
         }
       : existing.appearance,
+    updatedAt: new Date().toISOString(),
+  };
+}
 
-  updatedAt:
-    new Date().toISOString(),
-};
+export class SupabaseResumeRepository implements ResumeRepository {
+  async getResume(id: string): Promise<Resume | null> {
+    const { data, error } = await supabase
+      .from("resumes")
+      .select("id, owner_id, title, document, created_at, finalized_at")
+      .eq("id", id)
+      .maybeSingle();
 
-    const database =
-      await openDatabase();
-
-    const transaction =
-      database.transaction(
-        STORE_NAME,
-        "readwrite",
-      );
-
-    const store =
-      transaction.objectStore(
-        STORE_NAME,
-      );
-
-    await requestToPromise(
-      store.put(updated),
-    );
-
-    return updated;
+    if (error) throw error;
+    return data ? fromRow(data as ResumeRow) : null;
   }
 
-  async deleteResume(
-    id: string,
-  ) {
-    const database =
-      await openDatabase();
+  async listResumes(userId: string): Promise<Resume[]> {
+    const { data, error } = await supabase
+      .from("resumes")
+      .select("id, owner_id, title, document, created_at, finalized_at")
+      .eq("owner_id", userId)
+      .order("created_at", { ascending: false });
 
-    const transaction =
-      database.transaction(
-        STORE_NAME,
-        "readwrite",
-      );
+    if (error) throw error;
+    return (data as ResumeRow[]).map(fromRow);
+  }
 
-    const store =
-      transaction.objectStore(
-        STORE_NAME,
-      );
+  async createResume(input: CreateResumeInput): Promise<Resume> {
+    const { data: authData, error: authError } =
+      await supabase.auth.getUser();
 
-    await requestToPromise(
-      store.delete(id),
-    );
+    if (authError) throw authError;
+    if (!authData.user) throw new Error("You are not logged in.");
+
+    if (authData.user.id !== input.userId) {
+      throw new Error("Resume owner does not match the current account.");
+    }
+
+    const now = new Date().toISOString();
+    const id = crypto.randomUUID();
+
+    const resume: Resume = {
+      ...input,
+      id,
+      createdAt: now,
+      updatedAt: now,
+      appearance: normalizeResumeAppearance(input.appearance),
+    };
+
+    const { data, error } = await supabase
+      .from("resumes")
+      .insert({
+        id,
+        owner_id: authData.user.id,
+        title: resume.title,
+        document: resume,
+        finalized_at: input.finalizedAt ?? null,
+      })
+      .select("id, owner_id, title, document, created_at, finalized_at")
+      .single();
+
+    if (error) throw error;
+    return fromRow(data as ResumeRow);
+  }
+
+  async updateResume(id: string, update: UpdateResumeInput): Promise<Resume> {
+    const existing = await this.getResume(id);
+    if (!existing) throw new Error("Resume was not found.");
+
+    const updated = mergeResume(existing, update);
+    const { data, error } = await supabase
+      .from("resumes")
+      .update({
+        title: updated.title,
+        document: updated,
+        ...(update.finalizedAt !== undefined
+          ? { finalized_at: update.finalizedAt }
+          : {}),
+      })
+      .eq("id", id)
+      .select("id, owner_id, title, document, created_at, finalized_at")
+      .single();
+
+    if (error) throw error;
+    return fromRow(data as ResumeRow);
+  }
+
+  async deleteResume(id: string): Promise<void> {
+    const { error } = await supabase.from("resumes").delete().eq("id", id);
+    if (error) throw error;
   }
 }

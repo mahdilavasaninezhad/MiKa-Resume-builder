@@ -21,8 +21,10 @@ import { Link } from "react-router-dom";
 import { Carousel } from "../../../shared/components/carousel/Carousel";
 import { useAuthStore } from "../../auth/store/auth.store";
 import { useResume, useResumes } from "../../resume/api/resume.queries";
-import { useResumeEditorStore } from "../../resume/store/resume-editor.store";
+import { useActiveMatchingResume } from "../../resume/api/matching-preferences";
 import type { Resume, ResumeSkill } from "../../resume/types/resume.types";
+import { rankJobsForResume, useJobListings } from "../api/job-listings";
+import type { RankedJobListing } from "../api/job-listings";
 import { notify } from "../../../shared/lib/notify";
 
 type JobsTab = "boards" | "matches";
@@ -130,18 +132,10 @@ export function JobsPage() {
   const [activeTab, setActiveTab] = useState<JobsTab>("boards");
 
   const user = useAuthStore((state) => state.user);
-  const activeResumeId = useResumeEditorStore(
-    (state) => state.activeResumeId,
-  );
-
+  const matchingResumeQuery = useActiveMatchingResume(user?.id ?? null);
   const resumesQuery = useResumes(user?.id ?? null);
   const resumes = resumesQuery.data ?? [];
-
-  const selectedResumeId =
-    activeResumeId &&
-    resumes.some((resume) => resume.id === activeResumeId)
-      ? activeResumeId
-      : resumes[0]?.id ?? null;
+  const selectedResumeId = matchingResumeQuery.data ?? null;
 
   const resumeQuery = useResume(selectedResumeId);
 
@@ -149,6 +143,13 @@ export function JobsPage() {
     resumeQuery.data ??
     resumes.find((item) => item.id === selectedResumeId) ??
     null;
+  const listingsQuery = useJobListings(
+    activeTab === "matches" && Boolean(selectedResumeId),
+  );
+  const rankedListings = useMemo(
+    () => rankJobsForResume(listingsQuery.data ?? [], resume),
+    [listingsQuery.data, resume],
+  );
 
   const profile = useMemo(
     () => (resume ? buildResumeSearchProfile(resume) : null),
@@ -274,10 +275,17 @@ export function JobsPage() {
       ) : (
         <SmartMatchesTab
           view={view}
-          loading={resumesQuery.isLoading || resumeQuery.isLoading}
+          loading={
+            matchingResumeQuery.isLoading ||
+            resumesQuery.isLoading ||
+            resumeQuery.isLoading
+          }
           resume={resume}
           profile={profile}
           rankedBoards={rankedBoards}
+          rankedListings={rankedListings}
+          listingsLoading={listingsQuery.isLoading}
+          listingsError={listingsQuery.isError}
           onCopySearchPhrase={copySearchPhrase}
         />
       )}
@@ -313,6 +321,9 @@ function SmartMatchesTab({
   resume,
   profile,
   rankedBoards,
+  rankedListings,
+  listingsLoading,
+  listingsError,
   onCopySearchPhrase,
 }: {
   view: DisplayMode;
@@ -320,6 +331,9 @@ function SmartMatchesTab({
   resume: Resume | null;
   profile: ResumeSearchProfile | null;
   rankedBoards: { board: JobBoard; score: number }[];
+  rankedListings: RankedJobListing[];
+  listingsLoading: boolean;
+  listingsError: boolean;
   onCopySearchPhrase: () => void;
 }) {
   if (loading) {
@@ -338,11 +352,11 @@ function SmartMatchesTab({
           <FileSearch2 size={40} strokeWidth={1.6} />
         </div>
 
-        <h2 className="mt-7 text-xl font-semibold">Build your resume first</h2>
+        <h2 className="mt-7 text-xl font-semibold">Activate a finalized resume</h2>
 
         <p className="m-7 max-w-2xl text-sm leading-5 text-[var(--muted)]">
-          Smart Matches uses your target role, skills, experience and
-          location to prepare a focused job search.
+          Finalize a resume, then activate it in Resume Builder. Jobs and
+          Learning will use that same selected resume for matching.
         </p>
 
         <Link
@@ -473,24 +487,40 @@ function SmartMatchesTab({
       </div>
 
       {hasUsefulProfile && view === "compact" ? (
-        <CompactDisplay label="Smart job matches" tone="warning">
-          {rankedBoards.map(({ board }) => (
-            <CompactDisplayItem key={board.id} title={board.name} action={{ label: "Open", href: board.jobsUrl }} />
-          ))}
-        </CompactDisplay>
-      ) : hasUsefulProfile ? (
-        <section className="min-w-0">
-          <Carousel label="Smart job matches" tone="warning">
-            {rankedBoards.map(({ board, score }) => (
-              <MatchSourceCard
-                key={board.id}
-                board={board}
-                score={score}
-                profile={profile}
-              />
+        <div className="grid gap-4">
+          <JobListingsSection
+            listings={rankedListings}
+            loading={listingsLoading}
+            error={listingsError}
+            compact
+          />
+          <CompactDisplay label="Recommended job sources" tone="warning">
+            {rankedBoards.map(({ board }) => (
+              <CompactDisplayItem key={board.id} title={board.name} action={{ label: "Open", href: board.jobsUrl }} />
             ))}
-          </Carousel>
-        </section>
+          </CompactDisplay>
+        </div>
+      ) : hasUsefulProfile ? (
+        <div className="grid min-w-0 gap-4">
+          <JobListingsSection
+            listings={rankedListings}
+            loading={listingsLoading}
+            error={listingsError}
+          />
+          <section className="min-w-0">
+            <h2 className="mb-2 text-center text-sm font-semibold">Recommended job sources</h2>
+            <Carousel label="Recommended job sources" tone="warning">
+              {rankedBoards.map(({ board, score }) => (
+                <MatchSourceCard
+                  key={board.id}
+                  board={board}
+                  score={score}
+                  profile={profile}
+                />
+              ))}
+            </Carousel>
+          </section>
+        </div>
       ) : (
         <section className="mt-20 glass-panel rounded-[28px] p-15 text-center">
           <h3 className="font-semibold">Add More Resume Signals</h3>
@@ -511,6 +541,82 @@ function SmartMatchesTab({
         </section>
       )}
     </div>
+  );
+}
+
+function JobListingsSection({
+  listings,
+  loading,
+  error,
+  compact = false,
+}: {
+  listings: RankedJobListing[];
+  loading: boolean;
+  error: boolean;
+  compact?: boolean;
+}) {
+  return (
+    <section className="min-w-0">
+      <h2 className="mb-2 text-center text-sm font-semibold">Matching job postings</h2>
+      {loading ? (
+        <p className="py-4 text-center text-xs text-[var(--muted)]">Loading listings…</p>
+      ) : error ? (
+        <p role="status" className="py-4 text-center text-xs text-[var(--danger)]">
+          Job listings could not be loaded from Supabase.
+        </p>
+      ) : listings.length === 0 ? (
+        <p className="py-4 text-center text-xs text-[var(--muted)]">
+          No matching job postings are in the Supabase catalog yet.
+        </p>
+      ) : compact ? (
+        <CompactDisplay label="Matching job postings" tone="warning">
+          {listings.map((job) => (
+            <CompactDisplayItem
+              key={job.id}
+              title={`${job.title}${job.company ? ` · ${job.company}` : ""}`}
+              action={{ label: "Open", href: job.url }}
+            />
+          ))}
+        </CompactDisplay>
+      ) : (
+        <Carousel label="Matching job postings" tone="warning">
+          {listings.map((job) => (
+            <JobListingCard key={job.id} job={job} />
+          ))}
+        </Carousel>
+      )}
+    </section>
+  );
+}
+
+function JobListingCard({ job }: { job: RankedJobListing }) {
+  return (
+    <article className="relative glass-panel my-8 flex min-h-40 flex-col rounded-[28px] px-4 pb-7 pt-4 !bg-[var(--bg)]">
+      <div className="flex items-start justify-between gap-3">
+        <h3 className="min-w-0 text-base font-semibold">{job.title}</h3>
+        <span className="shrink-0 rounded-full bg-[var(--warning-soft)] px-2 py-1 text-[10px] font-semibold text-[var(--warning)]">
+          {job.score}%
+        </span>
+      </div>
+      <p className="mt-1 text-xs text-[var(--muted)]">
+        {[job.company, job.location, job.employmentType, job.source]
+          .filter(Boolean)
+          .join(" · ")}
+      </p>
+      {job.description && (
+        <p className="mt-3 line-clamp-3 text-xs leading-5 text-[var(--text)]">
+          {job.description}
+        </p>
+      )}
+      <a
+        href={job.url}
+        target="_blank"
+        rel="noreferrer"
+        className="absolute -bottom-3 left-1/2 inline-flex h-7 w-[calc(100%-64px)] -translate-x-1/2 items-center justify-center gap-2 rounded-lg !bg-[var(--warning)] text-xs font-semibold !text-[var(--bg)] shadow-button hover:!bg-[var(--bg)] hover:!text-[var(--warning)]"
+      >
+        View posting <ExternalLink size={13} />
+      </a>
+    </article>
   );
 }
 

@@ -252,63 +252,36 @@ export function ProfilePage() {
 
     if (
       file.size >
-      1_000_000
+      5 * 1024 * 1024
     ) {
       notify.error(
         "Image Is Too Large.",
-        "Please Select An Image Smaller Than 1 MB.",
+        "Please select an image smaller than 5 MB.",
       );
 
+      event.target.value = "";
       return;
     }
 
-    const reader =
-      new FileReader();
+    if (!/^image\/(jpeg|png|webp)$/i.test(file.type)) {
+      notify.error("Please select a JPEG, PNG, or WebP image.");
+      event.target.value = "";
+      return;
+    }
 
-    reader.onload =
-      async () => {
-        if (
-          typeof reader.result !==
-          "string"
-        ) {
-          return;
-        }
-
-        try {
-          await updateProfile({
-            avatarUrl:
-              reader.result,
-          });
-
-          setAvatar(
-            reader.result,
-          );
-
-          notify.success(
-            "Profile Photo Updated.",
-          );
-        } catch (error) {
-          notify.error(
-            error instanceof Error
-              ? error.message
-              : "Could Not Update Profile Photo.",
-          );
-        }
-      };
-
-    reader.onerror =
-      () => {
-        notify.error(
-          "Could Not read Selected Image.",
-        );
-      };
-
-    reader.readAsDataURL(
-      file,
-    );
-
-    event.target.value =
-      "";
+    try {
+      await updateProfile({ avatarFile: file });
+      setAvatar(useAuthStore.getState().user?.avatarUrl ?? null);
+      notify.success("Profile Photo Updated.");
+    } catch (error) {
+      notify.error(
+        error instanceof Error
+          ? error.message
+          : "Could Not Update Profile Photo.",
+      );
+    } finally {
+      event.target.value = "";
+    }
   }
 
   async function handleRemoveAvatar() {
@@ -571,12 +544,21 @@ export function ProfilePage() {
     }
   }
 
-  function handleLogout() {
+  async function handleLogout() {
     setLogoutModalOpen(
       false,
     );
 
-    logout();
+    try {
+      await logout();
+    } catch (error) {
+      notify.error(
+        error instanceof Error
+          ? error.message
+          : "Could Not Log Out.",
+      );
+      return;
+    }
 
     navigate(
       "/login",
@@ -1222,6 +1204,7 @@ export function ProfilePage() {
                   size={
                     80
                   }
+                  strokeWidth={"1.2"}
                 />
               )}
             </div>
@@ -1363,7 +1346,7 @@ export function ProfilePage() {
           logoutModalOpen
         }
         title="Log Out Of Pulse?"
-        description="Your Current Session Will End. You Can Sign Back In Anytime Using Your Username And Password."
+        description="Your current session will end. You can sign back in with your email and password."
         confirmText="Log Out"
         cancelText="Stay Logged In"
         onClose={() =>
@@ -1371,9 +1354,7 @@ export function ProfilePage() {
             false,
           )
         }
-        onConfirm={
-          handleLogout
-        }
+        onConfirm={() => void handleLogout()}
       />
     </div>
   );

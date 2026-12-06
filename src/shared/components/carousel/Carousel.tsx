@@ -17,11 +17,13 @@ export function Carousel({
   label,
   tone = "accent",
   renderHeading,
+  onActiveChange,
 }: {
   children: ReactNode;
   label: string;
   tone?: "accent" | "success" | "warning";
   renderHeading?: (activeIndex: number) => ReactNode;
+  onActiveChange?: (activeIndex: number) => void;
 }) {
   const slides = Children.toArray(children);
   const identity = JSON.stringify(
@@ -35,6 +37,10 @@ export function Carousel({
   const targetRef = useRef(0);
   const directionRef = useRef<1 | -1>(1);
   const restartPlaybackRef = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    onActiveChange?.(active);
+  }, [active, onActiveChange]);
 
   const centerSlide = useCallback((index: number) => {
     const viewport = viewportRef.current;

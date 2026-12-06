@@ -1,5 +1,15 @@
-import { Check, FileCheck, Maximize, Pencil, Plus, Trash2 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import {
+  Check,
+  Eraser,
+  FileCheck,
+  Maximize,
+  Pencil,
+  RotateCcw,
+  Target,
+  Trash2,
+  X,
+} from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { Carousel } from "../../../shared/components/carousel/Carousel";
 import { ConfirmModal } from "../../../shared/components/feedback/ConfirmModal";
@@ -8,12 +18,17 @@ import { useAuthStore } from "../../auth/store/auth.store";
 import {
   useCreateResume,
   useDeleteResume,
-  useResume,
   useResumes,
+  useUpdateResume,
 } from "../api/resume.queries";
+import {
+  useActiveMatchingResume,
+  useSetActiveMatchingResume,
+} from "../api/matching-preferences";
 import { FullscreenResumePreview } from "../components/builder/FullscreenResumePreview";
 import { ResumeAppearancePanel } from "../components/builder/ResumeAppearancePanel";
 import { ResumeControlBar } from "../components/builder/ResumeControlBar";
+import { ResumeCreateButton } from "../components/builder/ResumeCreateButton";
 import {
   ResumeEditor,
   ResumeSectionInfo,
@@ -25,10 +40,24 @@ import {
 import { ResumeProgress } from "../components/builder/ResumeProgress";
 import { ResumeSectionNav } from "../components/builder/ResumeSectionNav";
 import { PublishResumeCard } from "../components/publish/PublishResumeCard";
-import { useResumeAutosave } from "../hooks/useResumeAutosave";
 import { useResumeCompletion } from "../hooks/useResumeCompletion";
 import { useResumeEditorStore } from "../store/resume-editor.store";
+import type {
+  CreateResumeInput,
+  Resume,
+  UpdateResumeInput,
+} from "../types/resume.types";
 import { createEmptyResume } from "../utils/createEmptyResume";
+import { createDuplicateResume } from "../utils/duplicateResume";
+
+const PANEL_ANIMATION_MS = 850;
+
+type EditingSession = {
+  key: string;
+  resume: Resume;
+  isNew: boolean;
+  baseline: string;
+};
 
 export function ResumeBuilderPage() {
   const user = useAuthStore((state) => state.user);
@@ -38,65 +67,55 @@ export function ResumeBuilderPage() {
 
 function ResumeWorkspace() {
   const user = useAuthStore((state) => state.user);
-  const activeResumeId = useResumeEditorStore((state) => state.activeResumeId);
-  const setActiveResumeId = useResumeEditorStore(
-    (state) => state.setActiveResumeId,
-  );
   const previewMode = useResumeEditorStore((state) => state.previewMode);
   const setFullscreenPreview = useResumeEditorStore(
     (state) => state.setFullscreenPreview,
   );
 
-  const storageKey = `pulse:finalized-resumes:${user?.id}`;
-  const [finalized, setFinalized] = useState<string[]>(() => {
-    try {
-      const value: unknown = JSON.parse(localStorage.getItem(storageKey) ?? "[]");
-
-      return Array.isArray(value)
-        ? value.filter((id): id is string => typeof id === "string")
-        : [];
-    } catch {
-      return [];
-    }
-  });
-
-  const [library, setLibrary] = useState(finalized.length > 0);
+  const [session, setSession] = useState<EditingSession | null>(null);
+  const library = session === null;
+  const [discardTarget, setDiscardTarget] = useState<Resume | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
   const [confirmation, setConfirmation] = useState<string | null>(null);
   const [fullscreenId, setFullscreenId] = useState<string | null>(null);
   const [transitioning, setTransitioning] = useState(false);
   const [opening, setOpening] = useState<"editor" | "library" | null>(null);
+  const [libraryIndex, setLibraryIndex] = useState(0);
+  const [resumeResetKey, setResumeResetKey] = useState(0);
 
   const editorRef = useRef<HTMLDivElement>(null);
   const destinationRef = useRef<HTMLDivElement>(null);
-  const creationStarted = useRef(false);
+  const closingAnimationRef = useRef<Animation | null>(null);
+  const saveStarted = useRef(false);
 
   const resumesQuery = useResumes(user?.id ?? null);
   const { mutateAsync: createResumeAsync, isPending: isCreatingResume } =
     useCreateResume();
+  const { mutateAsync: updateResumeAsync, isPending: isFinalizing } =
+    useUpdateResume();
+  const matchingResumeQuery = useActiveMatchingResume(user?.id ?? null);
+  const { mutateAsync: setMatchingResumeAsync, isPending: isUpdatingMatching } =
+    useSetActiveMatchingResume();
   const { mutateAsync: deleteResumeAsync, isPending: isDeleting } =
     useDeleteResume();
 
-  const resumeQuery = useResume(activeResumeId);
-  const resume = resumeQuery.data;
+  const resume = session?.resume;
   const resumes = resumesQuery.data ?? [];
   const completion = useResumeCompletion(resume);
-  const { updateResume, saveStatus } = useResumeAutosave(activeResumeId);
   const fullscreenResume = resumes.find((item) => item.id === fullscreenId);
-  const canFinalize =
-    Boolean(resume?.personal.fullName.trim()) && saveStatus === "saved";
-
-  function saveFinalized(ids: string[]) {
-    try {
-      localStorage.setItem(storageKey, JSON.stringify(ids));
-      setFinalized(ids);
-      return true;
-    } catch {
-      notify.error("Could not save the finalized resume list.");
-      return false;
-    }
-  }
+  const isSaving = isCreatingResume || isFinalizing;
+  const saveStatus = isSaving ? "saving" : saveFailed ? "error" : "draft";
+  const hasChanges = Boolean(
+    session && resumeFingerprint(session.resume) !== session.baseline,
+  );
+  const canFinalize = Boolean(resume?.personal.fullName.trim()) && !isSaving;
+  const collectionReady = resumesQuery.data !== undefined;
 
   useEffect(() => {
+    return () => closingAnimationRef.current?.cancel();
+  }, []);
+
+  useLayoutEffect(() => {
     const target =
       opening === "editor" ? editorRef.current : destinationRef.current;
 
@@ -115,78 +134,215 @@ function ResumeWorkspace() {
     );
 
     return () => animation.cancel();
-  }, [opening, library, resume?.id]);
+  }, [opening, library, session?.key, collectionReady]);
 
-  useEffect(() => {
-    if (!user || !resumesQuery.isSuccess || library) return;
-    if (resumes.some((item) => item.id === activeResumeId)) return;
+  async function returnToLibrary() {
+    if (transitioning || closingAnimationRef.current) return;
 
-    if (resumes[0]) {
-      setActiveResumeId(resumes[0].id);
-      return;
-    }
-
-    if (creationStarted.current) return;
-    creationStarted.current = true;
-
-    void createResumeAsync(createFromProfile(user))
-      .then((created) => setActiveResumeId(created.id))
-      .catch(() => notify.error("Could not create resume."));
-  }, [
-    user,
-    resumesQuery.isSuccess,
-    library,
-    resumes,
-    activeResumeId,
-    setActiveResumeId,
-    createResumeAsync,
-  ]);
-
-  async function finalizeResume() {
-    if (!resume || !canFinalize || transitioning) return;
-    if (!saveFinalized(Array.from(new Set([...finalized, resume.id])))) return;
-
-    setConfirmation(null);
+    setOpening(null);
     setTransitioning(true);
 
+    const editor = editorRef.current;
     let timeout: number | undefined;
 
     try {
-      const animation =
-        editorRef.current && animatePanel(editorRef.current, true);
+      const animation = editor ? animatePanel(editor, true) : undefined;
 
       if (animation) {
+        closingAnimationRef.current = animation;
+
         await Promise.race([
-          animation.finished,
+          animation.finished.catch(() => undefined),
           new Promise<void>((resolve) => {
-            timeout = window.setTimeout(resolve, 500);
+            timeout = window.setTimeout(resolve, PANEL_ANIMATION_MS + 150);
           }),
         ]);
       }
-    } catch {
     } finally {
       window.clearTimeout(timeout);
-      setOpening("library");
-      setLibrary(true);
-      setTransitioning(false);
+      closingAnimationRef.current = null;
+
+      if (editor?.isConnected) {
+        setLibraryIndex(0);
+        setOpening("library");
+        setSession(null);
+        setTransitioning(false);
+      }
     }
   }
 
-  async function createNewResume() {
-    if (!user || isCreatingResume) return;
+  function openEditor(
+    nextResume: Resume,
+    isNew: boolean,
+    baseline = resumeFingerprint(nextResume),
+  ) {
+    setSaveFailed(false);
+    setFullscreenId(null);
+    setFullscreenPreview(false);
+    setSession({ key: crypto.randomUUID(), resume: nextResume, isNew, baseline });
+    setOpening("editor");
+  }
+
+  function createNewResume() {
+    if (!user || isSaving) return;
+    openEditor(createLocalResume(createFromProfile(user)), true);
+  }
+
+  function duplicateResume() {
+    if (!resume || isSaving) return;
+
+    openEditor(
+      createLocalResume(createDuplicateResume(resume)),
+      true,
+      resumeFingerprint(createLocalResume(createEmptyResume(resume.userId))),
+    );
+  }
+
+  function updateResume(data: UpdateResumeInput) {
+    const sessionKey = session?.key;
+    if (!sessionKey || isSaving || transitioning) return;
+
+    setSaveFailed(false);
+    setSession((current) => {
+      if (!current || current.key !== sessionKey) return current;
+
+      const previous = current.resume;
+
+      return {
+        ...current,
+        resume: {
+          ...previous,
+          ...data,
+          personal: { ...previous.personal, ...data.personal },
+          pendingForms:
+            data.pendingForms === undefined
+              ? previous.pendingForms
+              : data.pendingForms === null
+                ? null
+                : { ...previous.pendingForms, ...data.pendingForms },
+          appearance: {
+            ...previous.appearance,
+            ...data.appearance,
+            sectionStyles:
+              data.appearance?.sectionStyles === undefined
+                ? previous.appearance.sectionStyles
+                : data.appearance.sectionStyles ?? {},
+          },
+        },
+      };
+    });
+  }
+
+  function requestDiscard(target: Resume | null = null) {
+    if (!session || isSaving || transitioning) return;
+
+    setDiscardTarget(target);
+    setConfirmation(
+      !hasChanges ? "leave" : session.isNew && !target ? "draft" : "discard",
+    );
+  }
+
+  async function confirmCancel() {
+    if (!session || isSaving || transitioning || saveStarted.current) return;
+
+    if (confirmation === "draft") {
+      const { id, createdAt, updatedAt, ...document } = session.resume;
+      saveStarted.current = true;
+      setSaveFailed(false);
+
+      try {
+        await createResumeAsync({ ...document, finalizedAt: null });
+      } catch {
+        setSaveFailed(true);
+        notify.error("Could not save your draft. Try again.");
+        return;
+      } finally {
+        saveStarted.current = false;
+      }
+    }
+
+    const target = discardTarget;
+    setDiscardTarget(null);
+    setConfirmation(null);
+
+    if (target) {
+      openEditor(target, false);
+      return;
+    }
+
+    await returnToLibrary();
+  }
+
+  function requestFinalize() {
+    if (
+      resume?.pendingTitle != null ||
+      Object.values(resume?.pendingForms ?? {}).some(Boolean)
+    ) {
+      notify.warning(
+        "Apply or close any open section or rename form before finalizing.",
+      );
+      return;
+    }
+
+    setConfirmation("finalize");
+  }
+
+  async function finalizeResume() {
+    if (!session || !canFinalize || transitioning || saveStarted.current) return;
+
+    const { id, createdAt, updatedAt, ...document } = session.resume;
+    const finalizedAt = document.finalizedAt ?? new Date().toISOString();
+    saveStarted.current = true;
+    setSaveFailed(false);
 
     try {
-      const created = await createResumeAsync(createFromProfile(user));
-      setActiveResumeId(created.id);
-      setOpening("editor");
-      setLibrary(false);
+      if (session.isNew) {
+        await createResumeAsync({
+          ...document,
+          pendingForms: null,
+          pendingTitle: null,
+          finalizedAt,
+        });
+      } else {
+        const { userId, ...updates } = document;
+
+        await updateResumeAsync({
+          id,
+          data: {
+            ...updates,
+            pendingForms: null,
+            pendingTitle: null,
+            appearance: {
+              ...updates.appearance,
+              sectionStyles: updates.appearance.sectionStyles ?? {},
+            },
+            finalizedAt,
+          },
+        });
+      }
     } catch {
-      notify.error("Could not create resume.");
+      setSaveFailed(true);
+      notify.error("Could not save the resume. Try again.");
+      return;
+    } finally {
+      saveStarted.current = false;
     }
+
+    setConfirmation(null);
+    await returnToLibrary();
   }
 
   async function removeResume() {
-    if (!user || !confirmation || confirmation === "finalize" || isDeleting) {
+    if (
+      !user ||
+      !confirmation ||
+      confirmation === "finalize" ||
+      confirmation === "reset" ||
+      confirmation === "discard" ||
+      confirmation === "leave" ||
+      confirmation === "draft" ||
+      isDeleting
+    ) {
       return;
     }
 
@@ -194,11 +350,31 @@ function ResumeWorkspace() {
 
     try {
       await deleteResumeAsync({ id, userId: user.id });
-      saveFinalized(finalized.filter((item) => item !== id));
       setConfirmation(null);
     } catch {
       notify.error("Could not delete resume.");
     }
+  }
+
+  function clearResumeInformation() {
+    if (!user || !session || confirmation !== "reset" || isSaving) return;
+
+    const cleared = {
+      ...session.resume,
+      ...createEmptyResume(user.id),
+      pendingForms: null,
+      pendingTitle: null,
+    };
+
+    setSession({
+      ...session,
+      key: crypto.randomUUID(),
+      resume: cleared,
+      baseline: resumeFingerprint(cleared),
+    });
+    setResumeResetKey((current) => current + 1);
+    setSaveFailed(false);
+    setConfirmation(null);
   }
 
   if (!user) {
@@ -206,9 +382,29 @@ function ResumeWorkspace() {
   }
 
   if (library && resumesQuery.data !== undefined) {
-    const finalizedResumes = resumes.filter((item) =>
-      finalized.includes(item.id),
-    );
+    const centeredResume = resumes[libraryIndex] ?? resumes[0];
+    const isMatchingActive =
+      Boolean(centeredResume) &&
+      matchingResumeQuery.data === centeredResume?.id;
+
+    async function toggleMatchingResume() {
+      if (!user || !centeredResume?.finalizedAt || isUpdatingMatching) return;
+
+      try {
+        await setMatchingResumeAsync({
+          userId: user.id,
+          resumeId: isMatchingActive ? null : centeredResume.id,
+        });
+
+        notify.success(
+          isMatchingActive
+            ? "Resume matching turned off."
+            : "Resume activated for Jobs and Learning.",
+        );
+      } catch {
+        notify.error("Could not update the matching resume.");
+      }
+    }
 
     return (
       <div
@@ -219,21 +415,49 @@ function ResumeWorkspace() {
           ref={destinationRef}
           className="flex w-full min-w-0 max-w-5xl flex-col gap-5"
         >
+          {centeredResume?.finalizedAt && (
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                disabled={isUpdatingMatching || matchingResumeQuery.isLoading}
+                onClick={() => void toggleMatchingResume()}
+                className={`shadow-button inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold transition disabled:opacity-50 ${
+                  isMatchingActive
+                    ? "!bg-[var(--success-soft)] text-[var(--success)]"
+                    : "!bg-[var(--bg)] text-[var(--text)] hover:text-[var(--accent)]"
+                }`}
+              >
+                {isMatchingActive ? <Check size={18} /> : <Target size={18} />}
+                {isMatchingActive
+                  ? "Active for Jobs & Learning"
+                  : "Use this resume for Jobs & Learning"}
+              </button>
+
+              <PublishResumeCard resume={centeredResume} userId={user.id} />
+            </div>
+          )}
+
+          {resumes.length === 0 && (
+            <p className="text-center text-sm text-[var(--muted)]">
+              No resumes yet.
+            </p>
+          )}
+
           <Carousel
-            label="Finalized resumes"
+            label="All resumes"
+            onActiveChange={setLibraryIndex}
             renderHeading={(index) => {
-              const item = finalizedResumes[index];
-              return <ResumeSlideTitle key={item.id} title={item.title} />;
+              const item = resumes[index];
+              const title = item.finalizedAt ? item.title : `${item.title} · Draft`;
+
+              return <ResumeSlideTitle key={item.id} title={title} />;
             }}
           >
-            {finalizedResumes.map((item) => (
+            {resumes.map((item) => (
               <article
                 key={item.id}
-                className="flex aspect-square min-w-0 flex-col items-center rounded-2xl mt-4"
+                className="relative mt-4 flex aspect-square min-w-0 flex-col items-center rounded-2xl"
               >
-                <div className="absolute top-1 z-10">
-              <PublishResumeCard title={item.title} />
-                </div>
                 <div
                   aria-hidden="true"
                   inert
@@ -254,59 +478,51 @@ function ResumeWorkspace() {
                   </div>
                 </div>
 
-                <div className="flex gap-5 absolute -bottom-4">
-                  <button
-                    type="button"
-                    aria-label={`Edit ${item.title}`}
-                    title="Edit"
-                    className="shadow-button !bg-[var(--bg)] grid size-8 place-items-center rounded-lg transition
-                     hover:text-[var(--warning)]"
-                    onClick={() => {
-                      setActiveResumeId(item.id);
-                      setOpening("editor");
-                      setLibrary(false);
-                    }}
-                  >
-                    <Pencil size={16}/>
-                  </button>
+                {item.id === centeredResume?.id && (
+                  <div className="absolute -bottom-4 z-10 flex gap-5">
+                    <button
+                      type="button"
+                      aria-label={`Edit ${item.title}`}
+                      title="Edit"
+                      className="shadow-button !bg-[var(--bg)] grid size-8 place-items-center rounded-lg transition hover:text-[var(--warning)]"
+                      onClick={() => openEditor(item, false)}
+                    >
+                      <Pencil size={16} />
+                    </button>
 
-                  <button
-                    type="button"
-                    aria-label={`Preview ${item.title} fullscreen`}
-                    title="Fullscreen"
-                    className="shadow-button !bg-[var(--bg)] grid size-8 place-items-center rounded-lg transition
-                     hover:text-[var(--accent)]"
-                    onClick={() => {
-                      setFullscreenId(item.id);
-                      setFullscreenPreview(true);
-                    }}
-                  >
-                    <Maximize size={16} />
-                  </button>
+                    <button
+                      type="button"
+                      aria-label={`Preview ${item.title} fullscreen`}
+                      title="Fullscreen"
+                      className="shadow-button !bg-[var(--bg)] grid size-8 place-items-center rounded-lg transition hover:text-[var(--accent)]"
+                      onClick={() => {
+                        setFullscreenId(item.id);
+                        setFullscreenPreview(true);
+                      }}
+                    >
+                      <Maximize size={16} />
+                    </button>
 
-                  <button
-                    type="button"
-                    aria-label={`Delete ${item.title}`}
-                    title="Delete"
-                    className="shadow-button !bg-[var(--bg)] grid size-8 place-items-center rounded-lg transition hover:text-[var(--danger)]"
-                    onClick={() => setConfirmation(item.id)}
-                  >
-                    <Trash2 size={16} />
-                  </button>
-                </div>
+                    <button
+                      type="button"
+                      aria-label={`Delete ${item.title}`}
+                      title="Delete"
+                      className="shadow-button !bg-[var(--bg)] grid size-8 place-items-center rounded-lg transition hover:text-[var(--danger)]"
+                      onClick={() => setConfirmation(item.id)}
+                    >
+                      <Trash2 size={16} />
+                    </button>
+                  </div>
+                )}
               </article>
             ))}
           </Carousel>
 
-          <button
-            type="button"
+          <ResumeCreateButton
             disabled={isCreatingResume}
+            loading={isCreatingResume}
             onClick={() => void createNewResume()}
-            className="shadow-button mx-auto inline-flex items-center justify-center gap-2 rounded-xl px-5 py-2.5 text-[var(--bg)] !bg-[var(--accent)] transition-colors hover:!bg-[var(--bg)] hover:text-[var(--accent)] disabled:opacity-50"
-          >
-            <Plus size={22} aria-hidden="true" />
-            <span className="text-sm font-semibold">New Resume</span>
-          </button>
+          />
         </div>
 
         {fullscreenResume && (
@@ -314,7 +530,14 @@ function ResumeWorkspace() {
         )}
 
         <ConfirmModal
-          open={confirmation !== null}
+          open={
+            confirmation !== null &&
+            confirmation !== "finalize" &&
+            confirmation !== "reset" &&
+            confirmation !== "discard" &&
+            confirmation !== "leave" &&
+            confirmation !== "draft"
+          }
           title="Delete resume?"
           description="This permanently removes the selected resume."
           confirmText="Delete"
@@ -329,14 +552,7 @@ function ResumeWorkspace() {
     );
   }
 
-  const isSelectingResume = resumes.length > 0 && !activeResumeId;
-  const isLoading =
-    resumesQuery.isLoading ||
-    isCreatingResume ||
-    isSelectingResume ||
-    (Boolean(activeResumeId) && resumeQuery.isLoading);
-
-  if (isLoading) {
+  if (resumesQuery.isLoading) {
     return <ResumeBuilderLoading />;
   }
 
@@ -349,24 +565,20 @@ function ResumeWorkspace() {
     );
   }
 
-  if (resumeQuery.isError) {
+  if (!resume || !session) {
     return (
       <ResumeBuilderError
-        title="Could not load your resume"
-        description="Something went wrong while loading the selected resume."
+        title="Resume unavailable"
+        description="The selected resume could not be found."
       />
     );
-  }
-
-  if (!resume) {
-    return <ResumeBuilderLoading />;
   }
 
   return (
     <div
       key="editor"
       ref={editorRef}
-      inert={transitioning}
+      inert={transitioning || isSaving}
       className="relative mx-auto h-auto min-w-0 w-full max-w-[1600px] xl:h-[calc(100vh-10rem)]"
     >
       <div
@@ -388,7 +600,11 @@ function ResumeWorkspace() {
             <ResumeSectionNav resume={resume} />
 
             <div className="min-h-0 flex-1 overflow-hidden">
-              <ResumeEditor resume={resume} onUpdate={updateResume} />
+              <ResumeEditor
+                key={`${session.key}-${resumeResetKey}`}
+                resume={resume}
+                onUpdate={updateResume}
+              />
             </div>
           </section>
 
@@ -408,15 +624,22 @@ function ResumeWorkspace() {
 
           <div className="shrink-0">
             <ResumeControlBar
+              key={`${session.key}-${resumeResetKey}`}
               resume={resume}
               resumes={resumes}
               saveStatus={saveStatus}
               onUpdate={updateResume}
+              onDuplicate={duplicateResume}
+              onSelect={(item) => requestDiscard(item)}
             />
           </div>
 
           <div className="mt-4 min-h-0 flex-1">
-            <ResumeAppearancePanel resume={resume} onUpdate={updateResume} />
+            <ResumeAppearancePanel
+              key={`${session.key}-${resumeResetKey}`}
+              resume={resume}
+              onUpdate={updateResume}
+            />
           </div>
         </aside>
 
@@ -424,21 +647,48 @@ function ResumeWorkspace() {
           <ResumeProgress value={completion} />
 
           <ResumeControlBar
+            key={`${session.key}-${resumeResetKey}`}
             resume={resume}
             resumes={resumes}
             saveStatus={saveStatus}
             onUpdate={updateResume}
+            onDuplicate={duplicateResume}
+            onSelect={(item) => requestDiscard(item)}
           />
 
-          <ResumeAppearancePanel resume={resume} onUpdate={updateResume} />
+          <ResumeAppearancePanel
+            key={`${session.key}-${resumeResetKey}`}
+            resume={resume}
+            onUpdate={updateResume}
+          />
         </div>
       </div>
 
-      <div className="pointer-events-none absolute inset-x-0 bottom-2 z-20 flex justify-center xl:bottom-[-3.5rem] left-1/2 -translate-x-2/5">
+      <div className="pointer-events-none absolute inset-x-0 bottom-2 z-20 flex flex-wrap justify-center gap-2 xl:bottom-[-3.5rem] left-1/2 -translate-x-1/2">
         <button
           type="button"
-          disabled={!canFinalize}
-          onClick={() => setConfirmation("finalize")}
+          disabled={transitioning || isSaving}
+          onClick={() => setConfirmation("reset")}
+          className="pointer-events-auto shadow-button inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold !bg-[var(--bg)] text-[var(--muted)] transition hover:text-[var(--danger)] disabled:cursor-not-allowed disabled:opacity-40"
+        >
+          <RotateCcw size={18} />
+          Clear Information
+        </button>
+
+        <button
+          type="button"
+          disabled={transitioning || isSaving}
+          onClick={() => requestDiscard()}
+          className="pointer-events-auto shadow-button inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-semibold !bg-[var(--bg)] text-[var(--muted)] transition hover:text-[var(--text)] disabled:opacity-50"
+        >
+          <X size={18} />
+          Cancel
+        </button>
+
+        <button
+          type="button"
+          disabled={!canFinalize || transitioning || isFinalizing}
+          onClick={requestFinalize}
           className="pointer-events-auto shadow-button inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm !font-semibold !text-[var(--bg)] !bg-[var(--accent)] hover:!text-[var(--accent)] hover:!bg-[var(--bg)] disabled:opacity-40"
         >
           <Check size={22} />
@@ -449,12 +699,69 @@ function ResumeWorkspace() {
       <ConfirmModal
         open={confirmation === "finalize"}
         title="Finalize this resume?"
-        description="Your resume will appear in your collection. You can edit it again at any time."
+        description="Save this resume and return to your collection."
         confirmText="Finalize"
         icon={FileCheck}
         tone="default"
+        loading={isSaving}
         onConfirm={() => void finalizeResume()}
+        onClose={() => {
+          if (!isSaving) setConfirmation(null);
+        }}
+      />
+
+      <ConfirmModal
+        open={confirmation === "reset"}
+        title="Clear resume information?"
+        description="Clear the form. Your saved resume stays unchanged unless you finalize it."
+        confirmText="Clear Information"
+        icon={Eraser}
+        tone="danger"
+        onConfirm={clearResumeInformation}
         onClose={() => setConfirmation(null)}
+      />
+
+      <ConfirmModal
+        open={
+          confirmation === "discard" ||
+          confirmation === "draft" ||
+          confirmation === "leave"
+        }
+        title={
+          confirmation === "draft"
+            ? "Save as a draft?"
+            : confirmation === "discard"
+              ? "Discard unsaved changes?"
+              : discardTarget
+                ? "Open the selected resume?"
+                : "Return to your resume collection?"
+        }
+        description={
+          confirmation === "draft"
+            ? "Save your entries as a draft and return to your resume collection."
+            : confirmation === "discard"
+              ? "Your unsaved edits will be discarded. The saved version will stay unchanged."
+              : "Leave this form without saving."
+        }
+        confirmText={
+          confirmation === "draft"
+            ? "Save Draft"
+            : confirmation === "discard"
+              ? "Discard Changes"
+              : discardTarget
+                ? "Open Resume"
+                : "Return to Resumes"
+        }
+        cancelText="Keep Editing"
+        icon={X}
+        tone={confirmation === "discard" ? "danger" : "default"}
+        loading={isSaving}
+        onConfirm={() => void confirmCancel()}
+        onClose={() => {
+          if (isSaving) return;
+          setDiscardTarget(null);
+          setConfirmation(null);
+        }}
       />
 
       <FullscreenResumePreview resume={resume} />
@@ -488,7 +795,9 @@ function ResumeSlideTitle({ title }: { title: string }) {
       <span className="col-start-1 row-start-1 invisible motion-reduce:visible">
         {title}
       </span>
+
       <span className="sr-only motion-reduce:hidden">{title}</span>
+
       <span
         aria-hidden="true"
         className="col-start-1 row-start-1 motion-reduce:hidden"
@@ -511,8 +820,57 @@ function createFromProfile(
   });
 }
 
+function resumeFingerprint(resume: Resume) {
+  const {
+    id,
+    createdAt,
+    updatedAt,
+    finalizedAt,
+    pendingForms,
+    pendingTitle,
+    ...content
+  } = resume;
+
+  return JSON.stringify(
+    {
+      ...content,
+      appearance: {
+        ...content.appearance,
+        sectionStyles: content.appearance.sectionStyles ?? {},
+      },
+      pendingForms: Object.fromEntries(
+        Object.entries(pendingForms ?? {}).filter(([, values]) => values != null),
+      ),
+      pendingTitle: pendingTitle ?? null,
+    },
+    (_, value) => {
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        return value;
+      }
+
+      return Object.fromEntries(
+        Object.entries(value).sort(([first], [second]) =>
+          first.localeCompare(second),
+        ),
+      );
+    },
+  );
+}
+
+function createLocalResume(data: CreateResumeInput): Resume {
+  const now = new Date().toISOString();
+
+  return {
+    ...data,
+    id: crypto.randomUUID(),
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
 function animatePanel(element: HTMLElement, closing: boolean) {
   if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  if (typeof element.animate !== "function") return;
 
   const expanded = { clipPath: "inset(0 round 16px)", opacity: 1 };
   const { width, height } = element.getBoundingClientRect();
@@ -525,8 +883,8 @@ function animatePanel(element: HTMLElement, closing: boolean) {
   return element.animate(
     closing ? [expanded, collapsed] : [collapsed, expanded],
     {
-      duration: 420,
-      easing: "cubic-bezier(0.22, 1, 0.36, 1)",
+      duration: PANEL_ANIMATION_MS,
+      easing: "cubic-bezier(0.45, 0, 0.55, 1)",
       fill: closing ? "forwards" : "none",
     },
   );

@@ -1,612 +1,224 @@
-import type {
-  AuthUser,
-  Gender,
-  StoredUser,
-  UpdateProfileData,
-} from "../types/auth.types";
+import { supabase } from "../../../shared/lib/supabase";
+import type { AuthUser, Gender, UpdateProfileData } from "../types/auth.types";
 
-const USERS_KEY = "pulse.users";
-const SESSION_KEY = "pulse.session";
+type SupabaseUser = {
+  id: string;
+  email?: string;
+  created_at: string;
+  user_metadata: Record<string, unknown>;
+};
 
-const encoder = new TextEncoder();
+export function mapUser(user: SupabaseUser): AuthUser {
+  const metadata = user.user_metadata ?? {};
+  const email = user.email ?? "";
+  const username =
+    typeof metadata.username === "string"
+      ? metadata.username
+      : email.split("@")[0] ?? "";
 
-function normalizeStoredUser(
-  user: StoredUser,
-): StoredUser {
   return {
-    ...user,
-
+    id: user.id,
+    username,
+    email,
     displayName:
-      user.displayName ||
-      user.username,
-
-    email:
-      user.email || "",
-
+      typeof metadata.displayName === "string"
+        ? metadata.displayName
+        : username,
     phoneNumber:
-      user.phoneNumber || "",
-
-    city:
-      user.city || "",
-
+      typeof metadata.phoneNumber === "string"
+        ? metadata.phoneNumber
+        : "",
+    city: typeof metadata.city === "string" ? metadata.city : "",
     birthday:
-      user.birthday || "",
-
+      typeof metadata.birthday === "string" ? metadata.birthday : "",
     gender:
-      (user.gender || "") as Gender,
-
+      metadata.gender === "male" || metadata.gender === "female"
+        ? (metadata.gender as Gender)
+        : "",
     avatarUrl:
-      user.avatarUrl || null,
+      typeof metadata.avatarUrl === "string" &&
+      /^https?:\/\//i.test(metadata.avatarUrl)
+        ? metadata.avatarUrl
+        : null,
+    createdAt: user.created_at,
   };
 }
 
-function getUsers(): StoredUser[] {
-  try {
-    const value =
-      localStorage.getItem(
-        USERS_KEY,
-      );
-
-    if (!value) {
-      return [];
-    }
-
-    const users =
-      JSON.parse(
-        value,
-      ) as StoredUser[];
-
-    return users.map(
-      normalizeStoredUser,
-    );
-  } catch {
-    return [];
-  }
+export async function getSession(): Promise<AuthUser | null> {
+  const { data, error } = await supabase.auth.getSession();
+  if (error) throw error;
+  return data.session ? mapUser(data.session.user) : null;
 }
 
-function saveUsers(
-  users: StoredUser[],
-) {
-  localStorage.setItem(
-    USERS_KEY,
-    JSON.stringify(users),
-  );
-}
-
-function bytesToBase64(
-  bytes: Uint8Array,
-) {
-  let binary = "";
-
-  bytes.forEach((byte) => {
-    binary +=
-      String.fromCharCode(byte);
+export async function registerUser(email: string, password: string) {
+  const { data, error } = await supabase.auth.signUp({
+    email: email.trim().toLowerCase(),
+    password,
+    options: {
+      data: {
+        username: email.trim().split("@")[0],
+        displayName: email.trim().split("@")[0],
+      },
+    },
   });
 
-  return btoa(binary);
+  if (error) throw error;
+
+  return data.session ? mapUser(data.session.user) : null;
 }
 
-function base64ToBytes(
-  value: string,
-) {
-  const binary = atob(value);
+export async function loginUser(email: string, password: string) {
+  const { data, error } = await supabase.auth.signInWithPassword({
+    email: email.trim().toLowerCase(),
+    password,
+  });
 
-  return Uint8Array.from(
-    binary,
-    (character) =>
-      character.charCodeAt(0),
-  );
+  if (error) throw error;
+  return mapUser(data.user);
 }
 
-function createSalt() {
-  return bytesToBase64(
-    crypto.getRandomValues(
-      new Uint8Array(16),
-    ),
-  );
-}
+export async function updateUserProfile(data: UpdateProfileData) {
+  const { data: current, error: currentError } =
+    await supabase.auth.getUser();
+  if (currentError) throw currentError;
 
-async function hashPassword(
-  password: string,
-  salt: string,
-) {
-  const keyMaterial =
-    await crypto.subtle.importKey(
-      "raw",
-      encoder.encode(password),
-      "PBKDF2",
-      false,
-      ["deriveBits"],
-    );
-
-  const derivedBits =
-    await crypto.subtle.deriveBits(
-      {
-        name: "PBKDF2",
-        salt:
-          base64ToBytes(salt),
-        iterations: 150_000,
-        hash: "SHA-256",
-      },
-      keyMaterial,
-      256,
-    );
-
-  return bytesToBase64(
-    new Uint8Array(
-      derivedBits,
-    ),
-  );
-}
-
-function createSession(
-  user: StoredUser,
-): AuthUser {
-  const normalized =
-    normalizeStoredUser(user);
-
-  const session: AuthUser = {
-    id:
-      normalized.id,
-
-    username:
-      normalized.username,
-
-    email:
-      normalized.email,
-
-    displayName:
-      normalized.displayName,
-
-    phoneNumber:
-      normalized.phoneNumber,
-
-    city:
-      normalized.city,
-
-    birthday:
-      normalized.birthday,
-
-    gender:
-      normalized.gender,
-
-    avatarUrl:
-      normalized.avatarUrl,
-
-    createdAt:
-      normalized.createdAt,
+  const metadata: Record<string, unknown> = {
+    ...current.user.user_metadata,
   };
 
-  localStorage.setItem(
-    SESSION_KEY,
-    JSON.stringify(session),
-  );
+  const previousAvatarUrl =
+    typeof metadata.avatarUrl === "string" &&
+    /^https?:\/\//i.test(metadata.avatarUrl)
+      ? metadata.avatarUrl
+      : null;
 
-  return session;
-}
+  if (
+    typeof metadata.avatarUrl === "string" &&
+    metadata.avatarUrl.startsWith("data:")
+  ) {
+    delete metadata.avatarUrl;
+  }
 
-export function getSession():
-  AuthUser | null {
-  try {
-    const value =
-      localStorage.getItem(
-        SESSION_KEY,
-      );
+  if (data.username !== undefined) metadata.username = data.username.trim();
+  if (data.displayName !== undefined) metadata.displayName = data.displayName.trim();
+  if (data.phoneNumber !== undefined) metadata.phoneNumber = data.phoneNumber.trim();
+  if (data.city !== undefined) metadata.city = data.city.trim();
+  if (data.birthday !== undefined) metadata.birthday = data.birthday;
+  if (data.gender !== undefined) metadata.gender = data.gender;
+  let uploadedAvatarPath: string | null = null;
 
-    if (!value) {
-      return null;
+  if (data.avatarFile) {
+    if (!/^image\/(jpeg|png|webp)$/i.test(data.avatarFile.type)) {
+      throw new Error("Choose a JPEG, PNG, or WebP image.");
     }
 
-    const session =
-      JSON.parse(
-        value,
-      ) as AuthUser;
+    if (data.avatarFile.size > 5 * 1024 * 1024) {
+      throw new Error("Profile image must be 5 MB or smaller.");
+    }
 
-    return {
-      ...session,
+    const extension =
+      data.avatarFile.type === "image/jpeg"
+        ? "jpg"
+        : data.avatarFile.type.split("/")[1];
+    uploadedAvatarPath =
+      `${current.user.id}/${crypto.randomUUID()}.${extension}`;
 
-      email:
-        session.email || "",
+    const { data: uploaded, error: uploadError } = await supabase.storage
+      .from("avatars")
+      .upload(uploadedAvatarPath, data.avatarFile, {
+        cacheControl: "3600",
+        contentType: data.avatarFile.type,
+        upsert: false,
+      });
 
-      displayName:
-        session.displayName ||
-        session.username,
+    if (uploadError) throw uploadError;
 
-      phoneNumber:
-        session.phoneNumber || "",
+    metadata.avatarUrl = supabase.storage
+      .from("avatars")
+      .getPublicUrl(uploaded.path).data.publicUrl;
+  } else if (data.avatarUrl !== undefined) {
+    if (data.avatarUrl === null) {
+      delete metadata.avatarUrl;
+    } else {
+      metadata.avatarUrl = data.avatarUrl;
+    }
+  }
 
-      city:
-        session.city || "",
+  const attributes: {
+    email?: string;
+    password?: string;
+    data: Record<string, unknown>;
+  } = { data: metadata };
 
-      birthday:
-        session.birthday || "",
+  if (data.email && data.email.trim() !== current.user.email) {
+    attributes.email = data.email.trim().toLowerCase();
+  }
 
-      gender:
-        session.gender || "",
+  if (data.newPassword) attributes.password = data.newPassword;
 
-      avatarUrl:
-        session.avatarUrl || null,
-    };
+  const { data: updated, error } = await supabase.auth.updateUser(attributes);
+  if (error) {
+    if (uploadedAvatarPath) {
+      await supabase.storage.from("avatars").remove([uploadedAvatarPath]);
+    }
+    throw error;
+  }
+
+  if (
+    previousAvatarUrl &&
+    (data.avatarFile || data.avatarUrl === null)
+  ) {
+    const oldPath = getAvatarStoragePath(previousAvatarUrl);
+    if (oldPath) {
+      await supabase.storage.from("avatars").remove([oldPath]);
+    }
+  }
+
+  return mapUser(updated.user);
+}
+
+function getAvatarStoragePath(publicUrl: string): string | null {
+  const marker = "/storage/v1/object/public/avatars/";
+  const index = publicUrl.indexOf(marker);
+  if (index < 0) return null;
+
+  try {
+    return decodeURIComponent(publicUrl.slice(index + marker.length));
   } catch {
     return null;
   }
-}
-
-export function getRegisteredUsersCount() {
-  return getUsers().length;
-}
-
-export async function registerLocalUser(
-  username: string,
-  password: string,
-) {
-  const cleanUsername =
-    username.trim();
-
-  if (
-    cleanUsername.length < 3
-  ) {
-    throw new Error(
-      "Username must contain at least 3 characters.",
-    );
-  }
-
-  if (
-    password.length < 8
-  ) {
-    throw new Error(
-      "Password must contain at least 8 characters.",
-    );
-  }
-
-  const users = getUsers();
-
-  const alreadyExists =
-    users.some(
-      (user) =>
-        user.username.toLowerCase() ===
-        cleanUsername.toLowerCase(),
-    );
-
-  if (alreadyExists) {
-    throw new Error(
-      "This username already exists.",
-    );
-  }
-
-  const salt = createSalt();
-
-  const user: StoredUser = {
-    id:
-      crypto.randomUUID(),
-
-    username:
-      cleanUsername,
-
-    email: "",
-
-    displayName:
-      cleanUsername,
-
-    phoneNumber: "",
-
-    city: "",
-
-    birthday: "",
-
-    gender: "",
-
-    avatarUrl: null,
-
-    passwordHash:
-      await hashPassword(
-        password,
-        salt,
-      ),
-
-    salt,
-
-    createdAt:
-      new Date().toISOString(),
-  };
-
-  users.push(user);
-
-  saveUsers(users);
-
-  return createSession(
-    user,
-  );
-}
-
-export async function loginLocalUser(
-  username: string,
-  password: string,
-) {
-  const users = getUsers();
-
-  const user =
-    users.find(
-      (item) =>
-        item.username.toLowerCase() ===
-        username
-          .trim()
-          .toLowerCase(),
-    );
-
-  if (!user) {
-    throw new Error(
-      "Username or password is incorrect.",
-    );
-  }
-
-  const passwordHash =
-    await hashPassword(
-      password,
-      user.salt,
-    );
-
-  if (
-    passwordHash !==
-    user.passwordHash
-  ) {
-    throw new Error(
-      "Username or password is incorrect.",
-    );
-  }
-
-  return createSession(
-    user,
-  );
-}
-
-export async function updateLocalProfile(
-  userId: string,
-  data: UpdateProfileData,
-) {
-  const users = getUsers();
-
-  const userIndex =
-    users.findIndex(
-      (user) =>
-        user.id === userId,
-    );
-
-  if (
-    userIndex === -1
-  ) {
-    throw new Error(
-      "User was not found.",
-    );
-  }
-
-  const currentUser =
-    users[userIndex];
-
-  const username =
-    data.username !== undefined
-      ? data.username.trim()
-      : currentUser.username;
-
-  if (
-    username.length < 3
-  ) {
-    throw new Error(
-      "Username must contain at least 3 characters.",
-    );
-  }
-
-  const usernameExists =
-    users.some(
-      (user) =>
-        user.id !== userId &&
-        user.username.toLowerCase() ===
-          username.toLowerCase(),
-    );
-
-  if (
-    usernameExists
-  ) {
-    throw new Error(
-      "This username already exists.",
-    );
-  }
-
-  const displayName =
-    data.displayName !== undefined
-      ? data.displayName.trim()
-      : currentUser.displayName;
-
-  if (
-    displayName.length < 2
-  ) {
-    throw new Error(
-      "Name must contain at least 2 characters.",
-    );
-  }
-
-  const email =
-    data.email !== undefined
-      ? data.email.trim()
-      : currentUser.email || "";
-
-  let salt =
-    currentUser.salt;
-
-  let passwordHash =
-    currentUser.passwordHash;
-
-  if (
-    data.newPassword
-  ) {
-    if (
-      data.newPassword.length < 8
-    ) {
-      throw new Error(
-        "Password must contain at least 8 characters.",
-      );
-    }
-
-    salt =
-      createSalt();
-
-    passwordHash =
-      await hashPassword(
-        data.newPassword,
-        salt,
-      );
-  }
-
-  const updatedUser:
-    StoredUser = {
-    ...currentUser,
-
-    username,
-
-    email,
-
-    displayName,
-
-    phoneNumber:
-      data.phoneNumber !==
-      undefined
-        ? data.phoneNumber.trim()
-        : currentUser.phoneNumber,
-
-    city:
-      data.city !== undefined
-        ? data.city.trim()
-        : currentUser.city,
-
-    birthday:
-      data.birthday !==
-      undefined
-        ? data.birthday
-        : currentUser.birthday,
-
-    gender:
-      data.gender !== undefined
-        ? data.gender
-        : currentUser.gender,
-
-    avatarUrl:
-      data.avatarUrl !==
-      undefined
-        ? data.avatarUrl
-        : currentUser.avatarUrl,
-
-    salt,
-
-    passwordHash,
-  };
-
-  users[userIndex] =
-    updatedUser;
-
-  saveUsers(users);
-
-  return createSession(
-    updatedUser,
-  );
 }
 
 export async function verifyLocalPassword(
   userId: string,
   password: string,
 ) {
-  const users = getUsers();
+  const { data, error } = await supabase.auth.getUser();
+  if (error) throw error;
+  if (data.user.id !== userId || !data.user.email) return false;
 
-  const user = users.find(
-    (item) =>
-      item.id === userId,
-  );
+  const { error: signInError } = await supabase.auth.signInWithPassword({
+    email: data.user.email,
+    password,
+  });
 
-  if (!user) {
-    throw new Error(
-      "User was not found.",
-    );
-  }
-
-  const passwordHash =
-    await hashPassword(
-      password,
-      user.salt,
-    );
-
-  return (
-    passwordHash ===
-    user.passwordHash
-  );
+  return !signInError;
 }
 
-export async function changeLocalPassword(
+export async function changeUserPassword(
   userId: string,
   currentPassword: string,
   newPassword: string,
 ) {
-  if (
-    newPassword.length < 8
-  ) {
-    throw new Error(
-      "New password must contain at least 8 characters.",
-    );
+  if (!(await verifyLocalPassword(userId, currentPassword))) {
+    throw new Error("Current password is incorrect.");
   }
 
-  const users = getUsers();
-
-  const userIndex =
-    users.findIndex(
-      (user) =>
-        user.id === userId,
-    );
-
-  if (
-    userIndex === -1
-  ) {
-    throw new Error(
-      "User was not found.",
-    );
-  }
-
-  const user =
-    users[userIndex];
-
-  const currentPasswordHash =
-    await hashPassword(
-      currentPassword,
-      user.salt,
-    );
-
-  if (
-    currentPasswordHash !==
-    user.passwordHash
-  ) {
-    throw new Error(
-      "Current password is incorrect.",
-    );
-  }
-
-  const newSalt =
-    createSalt();
-
-  users[userIndex] = {
-    ...user,
-
-    salt:
-      newSalt,
-
-    passwordHash:
-      await hashPassword(
-        newPassword,
-        newSalt,
-      ),
-  };
-
-  saveUsers(users);
+  const { error } = await supabase.auth.updateUser({ password: newPassword });
+  if (error) throw error;
 }
 
-export function logoutLocalUser() {
-  localStorage.removeItem(
-    SESSION_KEY,
-  );
+export async function logoutUser() {
+  const { error } = await supabase.auth.signOut();
+  if (error) throw error;
 }

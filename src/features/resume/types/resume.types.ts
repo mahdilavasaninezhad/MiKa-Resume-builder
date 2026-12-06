@@ -16,15 +16,9 @@ export type ResumeSectionType =
   | "certifications"
   | "links";
 
-export type ResumeFont =
-  | "sans"
-  | "serif"
-  | "mono";
+export type ResumeFont = "sans" | "serif" | "mono";
 
-export type ResumeDensity =
-  | "compact"
-  | "comfortable"
-  | "spacious";
+export type ResumeDensity = "compact" | "comfortable" | "spacious";
 
 export type ResumeSectionFont =
   | "sans"
@@ -33,60 +27,37 @@ export type ResumeSectionFont =
   | "system"
   | "cursive";
 
-export type ResumeTextAlign =
-  | "left"
-  | "center"
-  | "right";
+export type ResumeTextAlign = "left" | "center" | "right";
 
-export type ResumeBorderStyle =
-  | "solid"
-  | "dashed"
-  | "dotted"
-  | "double";
+export type ResumeBorderStyle = "solid" | "dashed" | "dotted" | "double";
 
 export interface ResumeSectionAppearance {
   backgroundColor?: string;
   titleColor?: string;
   textColor?: string;
   iconColor?: string;
-
   fontFamily?: ResumeSectionFont;
-
   fontSize?: number;
-
   lineHeight?: number;
-
   letterSpacing?: number;
-
   textAlign?: ResumeTextAlign;
-
   borderEnabled?: boolean;
-
   borderColor?: string;
-
   borderStyle?: ResumeBorderStyle;
-
   borderWidth?: number;
-
   padding?: number;
-
   imageUrl?: string | null;
 }
 
-export type ResumeSectionStyles =
-  Partial<
-    Record<
-      ResumeSectionType,
-      ResumeSectionAppearance
-    >
-  >;
+export type ResumeSectionStyles = Partial<
+  Record<ResumeSectionType, ResumeSectionAppearance>
+>;
 
 export interface ResumeAppearance {
   accentColor: string;
   fontFamily: ResumeFont;
   density: ResumeDensity;
   showAvatar: boolean;
-
   sectionStyles?: ResumeSectionStyles;
 }
 
@@ -139,26 +110,14 @@ export interface ResumeProject {
 export interface ResumeSkill {
   id: string;
   name: string;
-
-  level:
-    | "beginner"
-    | "intermediate"
-    | "advanced"
-    | "expert";
-
+  level: "beginner" | "intermediate" | "advanced" | "expert";
   order: number;
 }
 
 export interface ResumeLanguage {
   id: string;
   name: string;
-
-  level:
-    | "basic"
-    | "conversational"
-    | "professional"
-    | "native";
-
+  level: "basic" | "conversational" | "professional" | "native";
   order: number;
 }
 
@@ -178,16 +137,25 @@ export interface ResumeLink {
   order: number;
 }
 
+export type PendingResumeSection = Exclude<
+  ResumeSectionType,
+  "personal" | "summary"
+>;
+
+export type PendingResumeForms = Partial<
+  Record<
+    PendingResumeSection,
+    { editingId: string | null; values: Record<string, unknown> } | null
+  >
+>;
+
 export interface Resume {
   id: string;
   userId: string;
-
   title: string;
   targetJobTitle: string;
   summary: string;
-
   personal: ResumePersonalInfo;
-
   experiences: ResumeExperience[];
   educations: ResumeEducation[];
   projects: ResumeProject[];
@@ -195,34 +163,25 @@ export interface Resume {
   languages: ResumeLanguage[];
   certifications: ResumeCertification[];
   links: ResumeLink[];
-
   template: ResumeTemplate;
-
   createdAt: string;
   updatedAt: string;
-
+  finalizedAt?: string | null;
+  pendingForms?: PendingResumeForms | null;
+  pendingTitle?: string | null;
   appearance: ResumeAppearance;
 }
 
-export type CreateResumeInput =
+export type CreateResumeInput = Omit<Resume, "id" | "createdAt" | "updatedAt">;
+
+export type UpdateResumeInput = Partial<
   Omit<
     Resume,
-    "id" | "createdAt" | "updatedAt"
-  >;
-
-export type UpdateResumeInput =
-  Partial<
-    Omit<
-      Resume,
-      | "id"
-      | "userId"
-      | "personal"
-      | "appearance"
-      | "createdAt"
-      | "updatedAt"
-    >
-  > & {
-    personal?: Partial<ResumePersonalInfo>;
-
-    appearance?: Partial<ResumeAppearance>;
+    "id" | "userId" | "personal" | "appearance" | "createdAt" | "updatedAt"
+  >
+> & {
+  personal?: Partial<ResumePersonalInfo>;
+  appearance?: Omit<Partial<ResumeAppearance>, "sectionStyles"> & {
+    sectionStyles?: ResumeSectionStyles | null;
   };
+};

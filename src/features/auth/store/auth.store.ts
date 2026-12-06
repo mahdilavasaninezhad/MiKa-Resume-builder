@@ -1,124 +1,69 @@
 import { create } from "zustand";
-
+import { supabase } from "../../../shared/lib/supabase";
 import {
-  changeLocalPassword,
+  changeUserPassword,
   getSession,
-  loginLocalUser,
-  logoutLocalUser,
-  registerLocalUser,
-  updateLocalProfile,
+  loginUser,
+  mapUser,
+  logoutUser,
+  registerUser,
+  updateUserProfile,
 } from "../services/auth.service";
-
-import type {
-  AuthUser,
-  UpdateProfileData,
-} from "../types/auth.types";
+import type { AuthUser, UpdateProfileData } from "../types/auth.types";
 
 interface AuthState {
   user: AuthUser | null;
-
-  login: (
-    username: string,
-    password: string,
-  ) => Promise<void>;
-
-  register: (
-    username: string,
-    password: string,
-  ) => Promise<void>;
-
-  updateProfile: (
-    data: UpdateProfileData,
-  ) => Promise<void>;
-
+  initialized: boolean;
+  login: (email: string, password: string) => Promise<void>;
+  register: (email: string, password: string) => Promise<boolean>;
+  updateProfile: (data: UpdateProfileData) => Promise<void>;
   changePassword: (
     currentPassword: string,
     newPassword: string,
   ) => Promise<void>;
-
-  logout: () => void;
+  logout: () => Promise<void>;
 }
 
-export const useAuthStore =
-  create<AuthState>(
-    (set, get) => ({
-      user: getSession(),
+export const useAuthStore = create<AuthState>((set, get) => ({
+  user: null,
+  initialized: false,
 
-      login: async (
-        username,
-        password,
-      ) => {
-        const user =
-          await loginLocalUser(
-            username,
-            password,
-          );
+  login: async (email, password) => {
+    const user = await loginUser(email, password);
+    set({ user, initialized: true });
+  },
 
-        set({ user });
-      },
+  register: async (email, password) => {
+    const user = await registerUser(email, password);
+    set({ user, initialized: true });
+    return Boolean(user);
+  },
 
-      register: async (
-        username,
-        password,
-      ) => {
-        const user =
-          await registerLocalUser(
-            username,
-            password,
-          );
+  updateProfile: async (data) => {
+    if (!get().user) throw new Error("You are not logged in.");
+    const user = await updateUserProfile(data);
+    set({ user });
+  },
 
-        set({ user });
-      },
+  changePassword: async (currentPassword, newPassword) => {
+    const user = get().user;
+    if (!user) throw new Error("You are not logged in.");
+    await changeUserPassword(user.id, currentPassword, newPassword);
+  },
 
-      updateProfile: async (
-        data,
-      ) => {
-        const user =
-          get().user;
+  logout: async () => {
+    await logoutUser();
+    set({ user: null });
+  },
+}));
 
-        if (!user) {
-          throw new Error(
-            "You are not logged in.",
-          );
-        }
+void getSession()
+  .then((user) => useAuthStore.setState({ user, initialized: true }))
+  .catch(() => useAuthStore.setState({ user: null, initialized: true }));
 
-        const updatedUser =
-          await updateLocalProfile(
-            user.id,
-            data,
-          );
-
-        set({
-          user: updatedUser,
-        });
-      },
-
-      changePassword: async (
-        currentPassword,
-        newPassword,
-      ) => {
-        const user =
-          get().user;
-
-        if (!user) {
-          throw new Error(
-            "You are not logged in.",
-          );
-        }
-
-        await changeLocalPassword(
-          user.id,
-          currentPassword,
-          newPassword,
-        );
-      },
-
-      logout: () => {
-        logoutLocalUser();
-
-        set({
-          user: null,
-        });
-      },
-    }),
-  );
+supabase.auth.onAuthStateChange((_event, session) => {
+  useAuthStore.setState({
+    user: session ? mapUser(session.user) : null,
+    initialized: true,
+  });
+});

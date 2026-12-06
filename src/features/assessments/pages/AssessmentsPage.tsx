@@ -14,9 +14,13 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { Carousel } from "../../../shared/components/carousel/Carousel";
+import { notify } from "../../../shared/lib/notify";
+import { supabase } from "../../../shared/lib/supabase";
+import { useAuthStore } from "../../auth/store/auth.store";
 import { AnimatedTabIntro } from "../../../shared/components/tabs/AnimatedTabIntro";
 import {
   CompactDisplay,
@@ -40,6 +44,9 @@ import type {
 import { buildAssessmentResult } from "../utils/assessment-scoring";
 
 export function AssessmentsPage() {
+  const userId = useAuthStore((state) => state.user?.id ?? null);
+  const queryClient = useQueryClient();
+  const attempt = useRef<{ id: string; saving: boolean } | null>(null);
   const [view, setView] = useState<DisplayMode>("slider");
   const [activeTab, setActiveTab] = useState<AssessmentTier>("free");
   const [activeDefinition, setActiveDefinition] =
@@ -58,6 +65,8 @@ export function AssessmentsPage() {
   );
 
   async function startAssessment(definition: AssessmentCatalogItem) {
+    const currentAttempt = { id: crypto.randomUUID(), saving: false };
+    attempt.current = currentAttempt;
     setActiveDefinition(definition);
     setLoadedAssessment(null);
     setLoadError("");
@@ -68,28 +77,28 @@ export function AssessmentsPage() {
 
     try {
       const loaded = await loadAssessment(definition);
-      setLoadedAssessment(loaded);
+      if (attempt.current === currentAttempt) setLoadedAssessment(loaded);
     } catch (error) {
+      if (attempt.current !== currentAttempt) return;
       setLoadError(
         error instanceof Error
           ? error.message
           : "Could not load this assessment.",
       );
     } finally {
-      setLoading(false);
+      if (attempt.current === currentAttempt) setLoading(false);
     }
   }
 
   async function retryAssessment() {
-    if (!activeDefinition) {
-      return;
-    }
+    if (!activeDefinition) return;
 
     clearAssessmentCache(activeDefinition.id);
     await startAssessment(activeDefinition);
   }
 
   function closeAssessment() {
+    attempt.current = null;
     setActiveDefinition(null);
     setLoadedAssessment(null);
     setLoadError("");
@@ -100,9 +109,56 @@ export function AssessmentsPage() {
   }
 
   function restartAssessment() {
+    attempt.current = { id: crypto.randomUUID(), saving: false };
     setAnswers({});
     setCurrentQuestionIndex(0);
     setResult(null);
+  }
+
+  async function finishAssessment() {
+    const currentAttempt = attempt.current;
+    if (!userId || !loadedAssessment || !currentAttempt || currentAttempt.saving) return;
+
+    const completed = loadedAssessment.instrument.questions.every(
+      ({ id, options }) => options.some(({ value }) => answers[id] === value),
+    );
+
+    if (!completed) {
+      notify.error("Answer every question before finishing.");
+      return;
+    }
+
+    const assessmentResult = buildAssessmentResult(loadedAssessment, answers);
+
+    if (loadedAssessment.definition.sourceKind !== "local") {
+      setResult(assessmentResult);
+      notify.info("This assessment is not tracked in Dashboard.");
+      return;
+    }
+
+    currentAttempt.saving = true;
+
+    try {
+      const { error } = await supabase.rpc("record_assessment_completion", {
+        p_assessment_id: loadedAssessment.definition.id,
+        p_attempt_id: currentAttempt.id,
+        p_answers: answers,
+      });
+
+      if (error) throw error;
+
+      void queryClient.invalidateQueries({
+        queryKey: ["assessment-completions", userId],
+      });
+
+      if (attempt.current === currentAttempt) setResult(assessmentResult);
+    } catch {
+      if (attempt.current === currentAttempt) {
+        notify.error("Could not save your completion. Select Finish to retry.");
+      }
+    } finally {
+      currentAttempt.saving = false;
+    }
   }
 
   if (activeDefinition) {
@@ -133,10 +189,7 @@ export function AssessmentsPage() {
         currentQuestionIndex={currentQuestionIndex}
         result={result}
         onAnswer={(questionId, value) =>
-          setAnswers((current) => ({
-            ...current,
-            [questionId]: value,
-          }))
+          setAnswers((current) => ({ ...current, [questionId]: value }))
         }
         onBack={() =>
           setCurrentQuestionIndex((current) => Math.max(0, current - 1))
@@ -149,9 +202,7 @@ export function AssessmentsPage() {
             ),
           )
         }
-        onFinish={() =>
-          setResult(buildAssessmentResult(loadedAssessment, answers))
-        }
+        onFinish={() => void finishAssessment()}
         onClose={closeAssessment}
         onRestart={restartAssessment}
       />
@@ -322,7 +373,6 @@ function WordText({
   return (
     <span>
       <span className="sr-only">{field.text}</span>
-
       <span aria-hidden="true">
         {words.map((word, index) => (
           <span
@@ -391,9 +441,7 @@ function PremiumAssessmentCard({
   const totalWords = sequence[view].total;
 
   useEffect(() => {
-    if (phase === "idle") {
-      return;
-    }
+    if (phase === "idle") return;
 
     if (phase === "erase") {
       const timer = window.setTimeout(
@@ -423,9 +471,7 @@ function PremiumAssessmentCard({
   }, [phase, view, visibleWords, totalWords]);
 
   function toggleDetails() {
-    if (!busy) {
-      setPhase("erase");
-    }
+    if (!busy) setPhase("erase");
   }
 
   function renderWord(field: WordField) {
@@ -456,7 +502,6 @@ function PremiumAssessmentCard({
             <span className="rounded-full bg-[var(--warning-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--warning)]">
               {renderWord(sequence.front.fields[0])}
             </span>
-
             <span className="active-inset min-w-0 max-w-full justify-self-end break-words rounded-full px-2.5 py-1 text-center text-[9px] tracking-[0.5px] font-semibold text-[var(--warning)]">
               {renderWord(sequence.front.fields[1])}
             </span>
@@ -510,7 +555,6 @@ function PremiumAssessmentCard({
                   <Timer size={12} strokeWidth={1.5} className="mb-0.5" />
                   {renderWord(sequence.details.fields[metaStart])}
                 </p>
-
                 <p className="mt-1 break-words text-[10px] font-semibold text-[var(--warning)]">
                   {renderWord(sequence.details.fields[metaStart + 1])}
                 </p>
@@ -521,7 +565,6 @@ function PremiumAssessmentCard({
                   <CircleHelp size={12} strokeWidth={1.5} className="mb-0.5" />
                   {renderWord(sequence.details.fields[metaStart + 2])}
                 </p>
-
                 <p className="mt-1 break-words text-[10px] font-semibold text-[var(--warning)]">
                   {renderWord(sequence.details.fields[metaStart + 3])}
                 </p>
@@ -582,16 +625,10 @@ function FreeAssessmentCard({
   const detailsId = `assessment-details-${assessment.id}`;
 
   useEffect(() => {
-    if (!shouldMoveFocus.current) {
-      return;
-    }
+    if (!shouldMoveFocus.current) return;
 
     shouldMoveFocus.current = false;
-
-    const button = isFlipped
-      ? backButtonRef.current
-      : frontButtonRef.current;
-
+    const button = isFlipped ? backButtonRef.current : frontButtonRef.current;
     button?.focus({ preventScroll: true });
   }, [isFlipped]);
 
@@ -639,11 +676,9 @@ function FreeAssessmentCard({
             <span className="justify-self-start rounded-full bg-[var(--success-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--success)]">
               Free
             </span>
-
             <div className="shadow-button flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[var(--success)]">
               <Icon size={25} strokeWidth={1.5} />
             </div>
-
             <span className="active-inset min-w-0 max-w-full justify-self-end break-words rounded-full px-2.5 py-1 text-center text-[9px] font-semibold tracking-[0.5px] text-[var(--success)]">
               {assessment.licenseLabel}
             </span>
@@ -687,10 +722,7 @@ function FreeAssessmentCard({
           aria-hidden={!isFlipped}
           inert={!isFlipped}
           className="glass-panel relative col-start-1 row-start-1 flex min-h-[160px] min-w-0 flex-col rounded-[28px] p-3"
-          style={{
-            ...faceStyle,
-            transform: "rotateY(180deg)",
-          }}
+          style={{ ...faceStyle, transform: "rotateY(180deg)" }}
         >
           <p className="break-words text-center text-[9px] font-semibold uppercase tracking-[0.15em] text-[var(--success)]">
             {assessment.eyebrow}
@@ -717,7 +749,6 @@ function FreeAssessmentCard({
                 <Timer size={12} className="shrink-0 text-[var(--text)]" />
                 {assessment.duration}
               </span>
-
               <span>{assessment.itemCountLabel}</span>
             </div>
 
@@ -779,14 +810,11 @@ function AssessmentRunner({
   const question = assessment.instrument.questions[currentQuestionIndex];
   const selectedAnswer = answers[question.id];
   const answeredCount = Object.keys(answers).length;
-
   const progress = Math.round(
     (answeredCount / assessment.instrument.questions.length) * 100,
   );
-
   const isLastQuestion =
     currentQuestionIndex === assessment.instrument.questions.length - 1;
-
   const canContinue = selectedAnswer !== undefined;
   const Icon = assessment.definition.icon;
 
@@ -823,7 +851,6 @@ function AssessmentRunner({
               <p className="truncate text-[10px] font-semibold uppercase tracking-[0.15em] text-[var(--muted)]">
                 {assessment.instrument.source.sourceName}
               </p>
-
               <h1 className="mt-0.5 truncate text-xl font-semibold">
                 {assessment.definition.title}
               </h1>
@@ -835,7 +862,6 @@ function AssessmentRunner({
               Question {currentQuestionIndex + 1} /{" "}
               {assessment.instrument.questions.length}
             </span>
-
             <span className="text-xs font-semibold text-[var(--success)]">
               {progress}%
             </span>
@@ -859,7 +885,6 @@ function AssessmentRunner({
           <p className="text-[10px] font-semibold uppercase tracking-[0.18em] text-[var(--success)]">
             Choose the answer that fits best
           </p>
-
           <h2 className="mt-4 text-xl font-semibold leading-8 md:text-2xl">
             {question.prompt}
           </h2>
@@ -880,8 +905,7 @@ function AssessmentRunner({
         <div className={`mx-auto mt-7 grid max-w-4xl gap-3 ${optionGridClass}`}>
           {question.options.map((option, index) => {
             const selected = selectedAnswer === option.value;
-            const showScaleValue =
-              assessment.definition.sourceKind === "vendored";
+            const showScaleValue = assessment.definition.sourceKind === "vendored";
 
             return (
               <button
@@ -914,7 +938,6 @@ function AssessmentRunner({
                     ? option.value
                     : String.fromCharCode(65 + index)}
                 </span>
-
                 <span>{option.label}</span>
               </button>
             );
@@ -985,7 +1008,6 @@ function AssessmentResultView({
               <p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-[var(--success)]">
                 Assessment complete
               </p>
-
               <h1 className="mt-1 text-2xl font-semibold">
                 {assessment.definition.title}
               </h1>
@@ -1040,7 +1062,6 @@ function AssessmentResultView({
             <p className="text-[9px] font-semibold uppercase tracking-[0.15em] text-[var(--success)]">
               Interpretation
             </p>
-
             <p className="mt-2 text-xs leading-5">{result.insight}</p>
           </div>
         </section>
@@ -1051,7 +1072,6 @@ function AssessmentResultView({
               <p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-[var(--muted)]">
                 Breakdown
               </p>
-
               <h3 className="mt-1 text-lg font-semibold">Scored dimensions</h3>
             </div>
 
@@ -1074,16 +1094,11 @@ function AssessmentResultView({
 
           <div className="mt-6 rounded-2xl bg-[var(--success-soft)] px-4 py-3">
             <div className="flex items-start gap-2">
-              <ShieldCheck
-                size={15}
-                className="mt-0.5 shrink-0 text-[var(--success)]"
-              />
-
+              <ShieldCheck size={15} className="mt-0.5 shrink-0 text-[var(--success)]" />
               <div>
                 <p className="text-[10px] font-semibold">
                   Source · {assessment.instrument.source.sourceName}
                 </p>
-
                 <p className="mt-1 text-[10px] leading-4 text-[var(--muted)]">
                   {result.sourceNote ||
                     assessment.instrument.source.attribution ||
@@ -1103,7 +1118,6 @@ function MetricBar({ metric }: { metric: AssessmentMetric }) {
     <div>
       <div className="mb-1.5 flex items-center justify-between gap-3 text-[11px]">
         <span className="font-medium">{metric.label}</span>
-
         <span className="font-semibold text-[var(--success)]">
           {metric.displayValue}
         </span>
@@ -1159,7 +1173,6 @@ function AssessmentLoadingState({
             <p className="text-[10px] font-semibold uppercase tracking-[0.15em] text-[var(--muted)]">
               Loading local instrument
             </p>
-
             <h1 className="mt-0.5 text-xl font-semibold">{definition.title}</h1>
           </div>
         </div>
@@ -1171,7 +1184,6 @@ function AssessmentLoadingState({
         </div>
 
         <h2 className="mt-5 text-lg font-semibold">Preparing assessment</h2>
-
         <p className="mt-2 max-w-xl text-xs leading-5 text-[var(--muted)]">
           Pulse is loading the versioned instrument from its own
           deployed assets. Your answers are not sent to OpenScales,
@@ -1208,7 +1220,7 @@ function AssessmentErrorState({
             <ArrowLeft size={17} />
           </button>
 
-          <div className="active-inset flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[var(--success)]">
+          <div className="active-inset flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[var(--muted)]">
             <Icon size={21} />
           </div>
 

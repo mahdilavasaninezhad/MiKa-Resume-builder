@@ -27,5 +27,6 @@ export interface UpdateProfileData {
   birthday?: string;
   gender?: Gender;
   avatarUrl?: string | null;
+  avatarFile?: File;
   newPassword?: string;
 }

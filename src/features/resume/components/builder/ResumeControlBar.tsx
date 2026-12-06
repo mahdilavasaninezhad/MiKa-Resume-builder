@@ -1,47 +1,35 @@
 import {
   ArrowLeft,
   Check,
-  CheckCircle2,
   CircleAlert,
   Copy,
   Download,
   FileCode2,
-  FilePlus2,
   FileText,
   Files,
   LoaderCircle,
   Maximize2,
   Pencil,
-  Trash2,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { useAuthStore } from "../../../auth/store/auth.store";
-import {
-  useCreateResume,
-  useDeleteResume,
-} from "../../api/resume.queries";
-import type { ResumeSaveStatus } from "../../hooks/useResumeAutosave";
 import { useResumeEditorStore } from "../../store/resume-editor.store";
-import type {
-  Resume,
-  UpdateResumeInput,
-} from "../../types/resume.types";
-import { createDuplicateResume } from "../../utils/duplicateResume";
-import { createEmptyResume } from "../../utils/createEmptyResume";
+import type { Resume, UpdateResumeInput } from "../../types/resume.types";
 import { notify } from "../../../../shared/lib/notify";
+
+type SaveStatus = "draft" | "saving" | "error";
 
 interface ResumeControlBarProps {
   resume: Resume;
   resumes: Resume[];
-  saveStatus: ResumeSaveStatus;
+  saveStatus: SaveStatus;
   onUpdate: (data: UpdateResumeInput) => void;
+  onDuplicate: () => void;
+  onSelect: (resume: Resume) => void;
 }
 
 type ControlPanel =
-  | "new"
-  | "delete"
   | "duplicate"
   | "fullscreen"
   | "download"
@@ -54,26 +42,20 @@ export function ResumeControlBar({
   resumes,
   saveStatus,
   onUpdate,
+  onDuplicate,
+  onSelect,
 }: ResumeControlBarProps) {
-  const user = useAuthStore((state) => state.user);
-  const activeResumeId = useResumeEditorStore(
-    (state) => state.activeResumeId,
-  );
-  const setActiveResumeId = useResumeEditorStore(
-    (state) => state.setActiveResumeId,
-  );
   const setFullscreenPreview = useResumeEditorStore(
     (state) => state.setFullscreenPreview,
   );
 
-  const createResume = useCreateResume();
-  const deleteResume = useDeleteResume();
-  const [activePanel, setActivePanel] = useState<ControlPanel>(null);
-  const [title, setTitle] = useState(resume.title);
+  const [activePanel, setActivePanel] = useState<ControlPanel>(
+    resume.pendingTitle != null ? "rename" : null,
+  );
+  const title = resume.pendingTitle ?? resume.title;
 
   useEffect(() => {
-    setTitle(resume.title);
-    setActivePanel(null);
+    setActivePanel(resume.pendingTitle != null ? "rename" : null);
   }, [resume.id, resume.title]);
 
   function openPanel(panel: ControlPanel) {
@@ -81,72 +63,8 @@ export function ResumeControlBar({
   }
 
   function closePanel() {
-    setTitle(resume.title);
+    if (activePanel === "rename") onUpdate({ pendingTitle: null });
     setActivePanel(null);
-  }
-
-  async function handleCreate() {
-    if (!user) {
-      return;
-    }
-
-    try {
-      const created = await createResume.mutateAsync(
-        createEmptyResume(user.id, {
-          fullName: user.displayName || user.username,
-          email: user.email || "",
-          phoneNumber: user.phoneNumber || "",
-          city: user.city || "",
-          avatarUrl: user.avatarUrl || null,
-        }),
-      );
-
-      setActiveResumeId(created.id);
-      notify.success("New resume created.");
-    } catch (error) {
-      notify.error(
-        error instanceof Error
-          ? error.message
-          : "Could not create resume.",
-      );
-    }
-  }
-
-  async function handleDuplicate() {
-    try {
-      const created = await createResume.mutateAsync(
-        createDuplicateResume(resume),
-      );
-
-      setActiveResumeId(created.id);
-      notify.success("Resume duplicated.");
-    } catch (error) {
-      notify.error(
-        error instanceof Error
-          ? error.message
-          : "Could not duplicate resume.",
-      );
-    }
-  }
-
-  async function handleDelete() {
-    try {
-      const remaining = resumes.filter((item) => item.id !== resume.id);
-
-      await deleteResume.mutateAsync({
-        id: resume.id,
-        userId: resume.userId,
-      });
-
-      setActiveResumeId(remaining[0]?.id ?? null);
-      notify.success("Resume deleted.");
-    } catch (error) {
-      notify.error(
-        error instanceof Error
-          ? error.message
-          : "Could not delete resume.",
-      );
-    }
   }
 
   function handleRename() {
@@ -157,9 +75,8 @@ export function ResumeControlBar({
       return;
     }
 
-    onUpdate({ title: cleanTitle });
+    onUpdate({ title: cleanTitle, pendingTitle: null });
     setActivePanel(null);
-    notify.success("Resume renamed.");
   }
 
   function handleFullscreen() {
@@ -261,8 +178,9 @@ export function ResumeControlBar({
   }
 
   function handleResumeSelect(id: string) {
-    setActiveResumeId(id);
-    setActivePanel(null);
+    const selected = resumes.find((item) => item.id === id);
+    if (!selected || selected.id === resume.id) return;
+    onSelect(selected);
   }
 
   return (
@@ -276,34 +194,12 @@ export function ResumeControlBar({
             onBack={closePanel}
             actions={
               <>
-                {activePanel === "new" && (
-                  <HeaderActionButton
-                    icon={FilePlus2}
-                    label="Create"
-                    title="Create Resume"
-                    loading={createResume.isPending}
-                    onClick={handleCreate}
-                  />
-                )}
-
-                {activePanel === "delete" && (
-                  <HeaderActionButton
-                    icon={Trash2}
-                    label="Delete"
-                    title="Delete Resume"
-                    tone="danger"
-                    loading={deleteResume.isPending}
-                    onClick={handleDelete}
-                  />
-                )}
-
                 {activePanel === "duplicate" && (
                   <HeaderActionButton
                     icon={Copy}
                     label="Copy"
                     title="Duplicate Resume"
-                    loading={createResume.isPending}
-                    onClick={handleDuplicate}
+                    onClick={onDuplicate}
                   />
                 )}
 
@@ -346,22 +242,18 @@ export function ResumeControlBar({
               </>
             }
           >
-            {activePanel === "new" && <NewPanel />}
-
-            {activePanel === "delete" && (
-              <DeletePanel title={resume.title} />
-            )}
-
             {activePanel === "duplicate" && <DuplicatePanel />}
-
             {activePanel === "fullscreen" && <FullscreenPanel />}
-
             {activePanel === "download" && <DownloadPanel />}
 
             {activePanel === "rename" && (
               <RenamePanel
                 title={title}
-                onChange={setTitle}
+                onChange={(value) =>
+                  onUpdate({
+                    pendingTitle: value === resume.title ? null : value,
+                  })
+                }
                 onRename={handleRename}
               />
             )}
@@ -369,7 +261,7 @@ export function ResumeControlBar({
             {activePanel === "resumes" && (
               <ResumesPanel
                 resumes={resumes}
-                activeResumeId={activeResumeId}
+                activeResumeId={resume.id}
                 onSelect={handleResumeSelect}
               />
             )}
@@ -385,21 +277,6 @@ export function ResumeControlBar({
           xl:flex-nowrap xl:-translate-x-1/2 xl:pb-0
         "
       >
-        <ActionButton
-          icon={FilePlus2}
-          title="New"
-          active={activePanel === "new"}
-          onClick={() => openPanel("new")}
-        />
-
-        <ActionButton
-          icon={Trash2}
-          title="Delete"
-          tone="danger"
-          active={activePanel === "delete"}
-          onClick={() => openPanel("delete")}
-        />
-
         <ActionButton
           icon={Copy}
           title="Duplicate"
@@ -425,10 +302,7 @@ export function ResumeControlBar({
           icon={Pencil}
           title="Rename"
           active={activePanel === "rename"}
-          onClick={() => {
-            setTitle(resume.title);
-            openPanel("rename");
-          }}
+          onClick={() => openPanel("rename")}
         />
 
         <ActionButton
@@ -447,7 +321,7 @@ function DefaultView({
   saveStatus,
 }: {
   resume: Resume;
-  saveStatus: ResumeSaveStatus;
+  saveStatus: SaveStatus;
 }) {
   return (
     <div className="flex h-full pt-2 min-h-[72.5px] items-center justify-center gap-5 text-center">
@@ -467,7 +341,6 @@ function DefaultView({
 }
 
 function PanelView({
-  title,
   onBack,
   actions,
   children,
@@ -532,9 +405,7 @@ function HeaderActionButton({
         ${
           tone === "danger"
             ? "hover:text-[var(--danger)]"
-            : tone === "success"
-              ? "hover:text-[var(--success)]"
-              : "hover:text-[var(--success)]"
+            : "hover:text-[var(--success)]"
         }
       `}
     >
@@ -549,39 +420,6 @@ function HeaderActionButton({
   );
 }
 
-function NewPanel() {
-  return (
-    <div className="flex h-full items-center text-center pb-2">
-      <div className="min-w-0 flex-1">
-        <p className="text-[10px] font-medium">Create New Resume</p>
-
-        <p className="text-[9px] text-[var(--muted)]">
-          Start another resume with your basic profile information.
-        </p>
-      </div>
-    </div>
-  );
-}
-
-function DeletePanel({ title }: { title: string }) {
-  return (
-    <div className="flex h-full items-center text-center pb-2">
-      <div className="min-w-0 flex-1">
-        <p className="text-[10px] font-medium text-[var(--danger)]">
-          Delete This Resume ?
-        </p>
-
-        <p
-          className="truncate text-[9px] text-[var(--muted)]"
-          title={title}
-        >
-          {title}
-        </p>
-      </div>
-    </div>
-  );
-}
-
 function DuplicatePanel() {
   return (
     <div className="flex h-full items-center text-center pb-2">
@@ -589,7 +427,7 @@ function DuplicatePanel() {
         <p className="text-[10px] font-medium">Duplicate Resume</p>
 
         <p className="text-[9px] text-[var(--muted)]">
-          Create a separate copy of the current resume.
+          Continue editing a copy. Finalize it to save the copy.
         </p>
       </div>
     </div>
@@ -733,14 +571,11 @@ function ActionButton({
   );
 }
 
-function SaveState({ status }: { status: ResumeSaveStatus }) {
+function SaveState({ status }: { status: SaveStatus }) {
   if (status === "saving") {
     return (
       <div className="mt-1 flex items-center justify-center gap-0.5 text-[8px] text-[var(--muted)]">
-        <LoaderCircle
-          size={12}
-          className="animate-spin text-[var(--accent)]"
-        />
+        <LoaderCircle size={12} className="animate-spin text-[var(--accent)]" />
         Saving...
       </div>
     );
@@ -757,18 +592,13 @@ function SaveState({ status }: { status: ResumeSaveStatus }) {
 
   return (
     <div className="mt-1 flex items-center justify-center gap-0.5 text-[8px] text-[var(--muted)]">
-      <CheckCircle2 size={12} className="text-[var(--success)]" />
-      Saved
+      Unsaved draft
     </div>
   );
 }
 
 function getPanelTitle(panel: Exclude<ControlPanel, null>) {
   switch (panel) {
-    case "new":
-      return "New";
-    case "delete":
-      return "Delete";
     case "duplicate":
       return "Duplicate";
     case "fullscreen":

@@ -26,8 +26,9 @@ import {
   type DisplayMode,
 } from "../../shared/components/tabs/DisplayModeToggle";
 import { useAuthStore } from "../auth/store/auth.store";
+import { supabase } from "../../shared/lib/supabase";
 import { useResume, useResumes } from "../resume/api/resume.queries";
-import { useResumeEditorStore } from "../resume/store/resume-editor.store";
+import { useActiveMatchingResume } from "../resume/api/matching-preferences";
 import type { Resume } from "../resume/types/resume.types";
 
 type LearningAccess = "free" | "paid";
@@ -40,14 +41,15 @@ export function LearningPage() {
   const isPremium = tab === "premium";
 
   const userId = useAuthStore((state) => state.user?.id ?? null);
-  const activeResumeId = useResumeEditorStore((state) => state.activeResumeId);
+  const matchingResumeQuery = useActiveMatchingResume(userId);
   const resumesQuery = useResumes(userId);
   const resumes = resumesQuery.data ?? [];
   const selectedResume =
-    resumes.find((resume) => resume.id === activeResumeId) ?? resumes[0];
+    resumes.find((resume) => resume.id === matchingResumeQuery.data) ?? null;
   const resumeQuery = useResume(selectedResume?.id ?? null);
   const resume = resumeQuery.data ?? selectedResume ?? null;
-  const resumeLoading = resumesQuery.isLoading || resumeQuery.isLoading;
+  const resumeLoading =
+    matchingResumeQuery.isLoading || resumesQuery.isLoading || resumeQuery.isLoading;
 
   const matches = useMemo(
     () => getLearningMatches(resume, interests, strengths),
@@ -67,7 +69,6 @@ export function LearningPage() {
     },
     enabled:
       isPremium &&
-      learningApiEnabled &&
       selectedTopics.length > 0 &&
       !resumeLoading,
     staleTime: 5 * 60 * 1000,
@@ -260,7 +261,7 @@ export function LearningPage() {
               <User size={14} />
               {resumeLoading
                 ? "Loading resume…"
-                : resume?.title ?? "No resume selected."}
+                : resume?.title ?? "Activate a finalized resume in Resume Builder."}
             </p>
 
             {(resumesQuery.isError || resumeQuery.isError) && (
@@ -353,9 +354,7 @@ export function LearningPage() {
                 aria-live="polite"
                 className="mt-1 text-xs text-[var(--muted)] empty:hidden"
               >
-                {!learningApiEnabled ? (
-                  <p>Live course search is awaiting a catalog connection.</p>
-                ) : resumeLoading ? (
+                {resumeLoading ? (
                   <p>Loading your learning profile…</p>
                 ) : selectedTopics.length === 0 ? (
                   <p>Add education, skills or interests to search for courses.</p>
@@ -383,11 +382,7 @@ export function LearningPage() {
                     <LearningCard
                       key={`${course.access}:${course.id}`}
                       title={course.title}
-                      subtitle={`${
-                        learningProviders.find(
-                          (provider) => provider.id === course.providerId,
-                        )?.name ?? ""
-                      } · ${
+                      subtitle={`${course.provider} · ${
                         course.access === "free" ? "Free course" : "Paid course"
                       }`}
                       url={course.url}
@@ -852,53 +847,53 @@ function getLearningMatches(
 
 const courseSchema = z.object({
   id: z.string().min(1),
-  providerId: z.string().min(1),
+  provider: z.string().trim().min(1),
   title: z.string().trim().min(1),
   url: z.url(),
   access: z.enum(["free", "paid"]),
   topics: z.array(z.enum(topicIds)).min(1),
-  verifiedAt: z.iso.datetime({ offset: true }),
-});
-
-const responseSchema = z.object({
-  items: z.array(courseSchema),
 });
 
 type LearningCourse = z.infer<typeof courseSchema>;
 
-const endpoint = import.meta.env.VITE_LEARNING_SEARCH_URL?.trim();
-const learningApiEnabled = Boolean(endpoint);
+type CourseRow = {
+  id: string;
+  provider: string;
+  title: string;
+  url: string;
+  access: string;
+  topics: string[];
+};
 
 async function searchLearningCourses(
   access: LearningAccess,
   selectedTopics: LearningTopic[],
   signal: AbortSignal,
 ): Promise<LearningCourse[]> {
-  if (!endpoint) return [];
+  const { data, error } = await supabase
+    .from("courses")
+    .select("id, provider, title, url, access, topics")
+    .eq("access", access)
+    .overlaps("topics", selectedTopics)
+    .limit(80)
+    .abortSignal(signal);
 
-  const response = await fetch(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      Accept: "application/json",
-    },
-    body: JSON.stringify({ access, topics: selectedTopics }),
-    signal,
-  });
+  if (error) throw error;
 
-  if (!response.ok) {
-    throw new Error(`Learning search failed (${response.status}).`);
-  }
-
-  const { items } = responseSchema.parse(await response.json());
+  const items = ((data ?? []) as CourseRow[]).map((course) =>
+    courseSchema.parse({
+      id: course.id,
+      provider: course.provider,
+      title: course.title,
+      url: course.url,
+      access: course.access,
+      topics: course.topics,
+    }),
+  );
   const seen = new Set<string>();
 
   return items.filter((course) => {
-    const provider = learningProviders.find(
-      (item) => item.id === course.providerId,
-    );
-
-    if (!provider || course.access !== access || seen.has(course.id)) {
+    if (course.access !== access || seen.has(course.id)) {
       return false;
     }
 
@@ -907,14 +902,7 @@ async function searchLearningCourses(
     }
 
     const url = new URL(course.url);
-    const host = new URL(provider.url).hostname;
-
-    if (
-      url.protocol !== "https:" ||
-      url.username ||
-      url.password ||
-      (url.hostname !== host && !url.hostname.endsWith(`.${host}`))
-    ) {
+    if (url.protocol !== "https:" || url.username || url.password) {
       return false;
     }
 

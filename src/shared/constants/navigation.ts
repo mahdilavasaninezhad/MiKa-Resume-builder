@@ -4,6 +4,7 @@ import {
   BriefcaseBusiness,
   FileText,
   GraduationCap,
+  LayoutDashboard,
   type LucideIcon,
 } from "lucide-react";
 
@@ -14,6 +15,7 @@ export interface NavigationItem {
 }
 
 export const mainNavigation: NavigationItem[] = [
+  { label: "Dashboard", path: "/dashboard", icon: LayoutDashboard },
   { label: "Resume Builder", path: "/resume", icon: FileText },
   { label: "Jobs", path: "/members", icon: BriefcaseBusiness },
   { label: "Assessments", path: "/analytics", icon: BrainCircuit },

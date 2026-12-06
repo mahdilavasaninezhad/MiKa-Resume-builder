@@ -1,4 +1,4 @@
-import { LocalResumeRepository } from "./resume.local";
+import { SupabaseResumeRepository } from "./resume.remote";
 
 import type {
   ResumeRepository,
@@ -6,4 +6,4 @@ import type {
 
 export const resumeRepository:
   ResumeRepository =
-    new LocalResumeRepository();
+    new SupabaseResumeRepository();

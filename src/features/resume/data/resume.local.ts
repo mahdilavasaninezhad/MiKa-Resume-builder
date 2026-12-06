@@ -245,11 +245,15 @@ export class LocalResumeRepository
             }
           : existing.personal,
 
-      appearance:
+            appearance:
         data.appearance
           ? {
               ...existing.appearance,
               ...data.appearance,
+              sectionStyles:
+                data.appearance.sectionStyles === undefined
+                  ? existing.appearance.sectionStyles
+                  : data.appearance.sectionStyles ?? {},
             }
           : existing.appearance,
 

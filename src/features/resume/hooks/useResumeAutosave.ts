@@ -54,14 +54,14 @@ function mergeUpdates(
   }
 
   if (
-  current.appearance ||
-  next.appearance
-) {
-  merged.appearance = {
-    ...current.appearance,
-    ...next.appearance,
-  };
-}
+    current.appearance ||
+    next.appearance
+  ) {
+    merged.appearance = {
+      ...current.appearance,
+      ...next.appearance,
+    };
+  }
 
   return merged;
 }
@@ -86,6 +86,13 @@ function applyUpdate(
       ? {
           ...resume.appearance,
           ...data.appearance,
+          sectionStyles:
+            data.appearance.sectionStyles === null
+              ? {}
+              : {
+                  ...resume.appearance.sectionStyles,
+                  ...data.appearance.sectionStyles,
+                },
         }
       : resume.appearance,
 
